@@ -1,9 +1,11 @@
+import asyncio
 import os
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
+from starlette.concurrency import run_in_threadpool
 from typing import List
 from alpez_app_system_v4_agents_orchestrator import (
     SistemaNobAdapter,
@@ -64,18 +66,24 @@ def _restore_state(snapshot):
     nob.inventario_nob = snapshot.get("inventario_nob", nob.inventario_nob)
 
 
+# El estado es global del proceso: serializar peticiones evita que dos de ellas
+# partan del mismo snapshot y se pisen los cambios. El lock es asyncio, nunca uno
+# de base de datos sostenido durante el handler, que bloquearía el event loop.
+_STATE_LOCK = asyncio.Lock()
+
+
 @app.middleware("http")
 async def cargar_y_guardar_estado(request: Request, call_next):
     """Sin esto, cada instancia serverless arrancaría con cajas y bitácora vacías."""
     if STORE is None:
         return await call_next(request)
-    es_escritura = request.method not in ("GET", "HEAD", "OPTIONS")
-    with STORE.locked_session(save=es_escritura) as snapshot:
-        _restore_state(snapshot)
-        respuesta = await call_next(request)
-        snapshot.clear()
-        snapshot.update(_capture_state())
-        return respuesta
+    async with _STATE_LOCK:
+        _restore_state(await run_in_threadpool(STORE.load))
+        try:
+            return await call_next(request)
+        finally:
+            if request.method not in ("GET", "HEAD", "OPTIONS"):
+                await run_in_threadpool(STORE.save, _capture_state())
 
 ALPEZ_ROUTES = [
     {"route_id": "RUTA-NORTE", "zone_name": "Maracaibo Norte / Bella Vista", "vendor_name": "Carlos Méndez",
