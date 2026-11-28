@@ -190,6 +190,7 @@ class AgentePosteo:
                     "vip_15_mas": p_vip_alpez
                 },
                 "precio_detal_ves": round(p_detal * tasa, 2),
+                "imagen": data.get("imagen", ""),
                 "destacado_hoy": data["stock"] > 80,
                 "estado_app": "PUBLICADO" if data["stock"] > 0 else "AGOTADO_OCULTO"
             })
@@ -225,6 +226,7 @@ class AgenteTiendaConsumidor:
                 "unidades_bulto": unidades,
                 "peso_unitario_kg": round(data["peso_kg"] / unidades, 3),
                 "stock_unidades": disponible,
+                "imagen": data.get("imagen", ""),
                 "estado_app": "PUBLICADO" if disponible > 0 else "AGOTADO_OCULTO",
             })
         return catalogo

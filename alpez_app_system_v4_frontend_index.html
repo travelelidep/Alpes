@@ -69,6 +69,10 @@
       margin-bottom: 16px;
     }
     .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .foto-producto {
+      width: 100%; height: 150px; object-fit: cover; display: block;
+      border-radius: 10px; margin-bottom: 10px; border: 1px solid var(--border);
+    }
     .card {
       background: var(--card);
       border: 1px solid var(--border);
@@ -405,6 +409,12 @@
     return "Bs. " + Number(n).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   }
 
+  function escapar(texto) {
+    return String(texto == null ? "" : texto).replace(/[&<>"']/g, (c) => (
+      { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+    ));
+  }
+
   async function api(path, options) {
     const res = await fetch(path, options);
     let data = {};
@@ -478,6 +488,7 @@
       const tagClass = p.stock <= 20 ? "tag-red" : (p.destacado_hoy ? "tag-green" : "");
       return `
         <div class="card">
+          ${p.imagen ? `<img class="foto-producto" src="${escapar(p.imagen)}" alt="${escapar(p.nombre)}" loading="lazy" />` : ""}
           <div>
             <span class="tag ${tagClass}">${tag} · ${p.sku} · Stock NOB: ${p.stock}</span>
             <h3 style="font-size:1rem;">${p.nombre}</h3>

@@ -61,10 +61,15 @@
     padding:12px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:8px;
   }
   .prod .icono{
-    height:84px; border-radius:12px; display:grid; place-items:center;
-    font-size:24px; font-weight:800; letter-spacing:-1px; color:#fff;
+    height:140px; border-radius:12px; display:grid; place-items:center;
+    font-size:34px; font-weight:800; letter-spacing:-1px; color:#fff;
     text-shadow:0 1px 2px rgba(0,0,0,.18);
   }
+  .prod .foto{
+    height:140px; border-radius:12px; overflow:hidden; background:#F7F1EA;
+    border:1px solid var(--line);
+  }
+  .prod .foto img{width:100%; height:100%; object-fit:cover; display:block}
   .prod h3{margin:0; font-size:13.5px; line-height:1.3; letter-spacing:-.1px}
   .prod .um{font-size:11.5px; color:var(--muted)}
   .precio{font-size:20px; font-weight:800; letter-spacing:-.5px}
@@ -267,6 +272,9 @@
 <script>
 const formatoUSD = (n) => '$' + Number(n).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2});
 const formatoVES = (n) => 'Bs. ' + Number(n).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2});
+const escapar = (texto) => String(texto == null ? '' : texto).replace(/[&<>"']/g, (c) => (
+  {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]
+));
 
 const estado = {
   tasa: 46.5,
@@ -353,7 +361,9 @@ function renderCatalogo(){
     const enCarrito = estado.carrito[p.sku] || 0;
     return `
     <article class="prod">
-      <div class="icono" style="background:${ficha(p.sku).fondo}">${ficha(p.sku).sigla}</div>
+      ${p.imagen
+        ? `<div class="foto"><img src="${escapar(p.imagen)}" alt="${escapar(p.nombre)}" loading="lazy" /></div>`
+        : `<div class="icono" style="background:${ficha(p.sku).fondo}">${ficha(p.sku).sigla}</div>`}
       <h3>${p.nombre}</h3>
       <div class="um">${p.peso_unitario_kg >= 1 ? p.peso_unitario_kg + ' kg' : (p.peso_unitario_kg*1000).toFixed(0) + ' g'} · unidad</div>
       <div class="precio">${formatoUSD(p.precio_usd)}</div>

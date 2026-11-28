@@ -79,6 +79,25 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - El inventario guardado se normaliza contra `INVENTARIO_ESQUEMA` al cargar el estado, así una base
   vieja sin `unidades_bulto` no rompe el catálogo.
 
+## Fotos de producto (carga → tienda)
+
+- El campo `imagen` vive en el mismo dict del producto (`nob.inventario_nob[sku]["imagen"]`), así que
+  se persiste con el snapshot como cualquier otro campo; los productos viejos se normalizan a `""`.
+- La app `/carga` es la única que sube fotos: comprime en el navegador (`canvas`, lado máximo 1000 px,
+  JPEG hasta 280 KB) y manda la foto como `data:image/(png|jpeg|webp);base64,...` en el `PATCH`
+  `/api/v1/alpez/apps/carga/productos/{sku}`. Al crear producto va en el `POST` con el resto del alta.
+- `_validar_imagen()` en el gateway gatea qué entra: solo PNG/JPG/WebP en data URL, o un link
+  `http(s)://`; tope `IMAGEN_MAX_CARACTERES = 400_000`. Cualquier otro esquema (`data:text/html`,
+  `javascript:`) → 400. Sin esa validación la foto sería un vector de XSS almacenado.
+- La bitácora y el `sync_to_nob` no copian el base64: `_cambios_para_bitacora()` guarda
+  `"foto N KB"` / `"sin foto"`. Si se necesita el binario, está en el inventario, no en la cadena.
+- Los tres catálogos devuelven `imagen`: `generar_catalogo_alpez` (mayor, `GET /api/v1/alpez/catalog`),
+  `generar_catalogo` (consumidor, `GET /api/v1/alpez/tienda/catalog`) y `_fila_carga` (app de carga).
+- Sin foto, la tienda muestra la ficha de color con la sigla del SKU (`FICHAS` en
+  `alpez_tienda_consumidor.html`): el respaldo ya existía y no hay que tocar el CSS para agregar SKUs.
+- Todo `imagen` se imprime escapado (`escapar()`) en la carga, la tienda y el panel; el backend
+  filtra igual, pero un link https viene de afuera.
+
 ## Links de marketing y referidos
 
 - `AgenteReferidos` guarda los códigos a mano: `ALPEZ` (casa matriz), `CARLOS-NORTE` (RUTA-NORTE)

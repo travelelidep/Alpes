@@ -153,6 +153,43 @@ def main():
                                {"nombre": "Prueba interna NOB", "costo": 5, "unidades_bulto": 6,
                                 "stock": 1, "peso_kg": 3, "pasillo": "P9-Z", "publicado": False},
                                cabeceras=cab_carga)
+        # Fotos de producto: carga las sube y el cliente las ve en la tienda
+        foto_png = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
+                    "nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==")
+        estado, con_foto = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                                 {"imagen": foto_png}, cabeceras=cab_carga)
+        validar("carga le pone foto al producto",
+                estado == 200 and con_foto["producto"]["imagen"] == foto_png, str(con_foto)[:160])
+        estado, tienda_foto = pedir(base, "/api/v1/alpez/tienda/catalog")
+        aceite = next((p for p in tienda_foto["products"] if p["sku"] == "ACE-VEG-1L"), {})
+        validar("el cliente ve la foto en la tienda", aceite.get("imagen") == foto_png)
+
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"imagen": "data:text/html;base64,PHNjcmlwdD5hbGVydCgxKTwvc2NyaXB0Pg=="},
+                          cabeceras=cab_carga)
+        validar("una foto que no es imagen se rechaza", estado == 400)
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"imagen": "javascript:alert(1)"}, cabeceras=cab_carga)
+        validar("un link raro se rechaza", estado == 400)
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"imagen": "data:image/png;base64," + "A" * 400001}, cabeceras=cab_carga)
+        validar("una foto gigante se rechaza", estado == 400)
+
+        estado, ledger_foto = pedir(base, "/api/v1/alpez/ledger")
+        bloque_foto = next((b for b in ledger_foto["blocks"]
+                            if (b.get("payload") or {}).get("evento") == "CAMBIO_PRODUCTO_APP_CARGA"
+                            and "imagen" in ((b.get("payload") or {}).get("cambios") or {})), {})
+        resumen_foto = ((bloque_foto.get("payload") or {}).get("cambios") or {}).get("imagen", "")
+        validar("la bitácora guarda el tamaño de la foto, no la foto",
+                "base64" not in str(resumen_foto) and "KB" in str(resumen_foto), str(resumen_foto)[:80])
+
+        estado, sin_foto = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                                 {"imagen": ""}, cabeceras=cab_carga)
+        validar("se puede quitar la foto", estado == 200 and sin_foto["producto"]["imagen"] == "")
+        estado, tienda_sin_foto = pedir(base, "/api/v1/alpez/tienda/catalog")
+        aceite = next((p for p in tienda_sin_foto["products"] if p["sku"] == "ACE-VEG-1L"), {})
+        validar("la tienda vuelve al respaldo sin foto", aceite.get("imagen") == "")
+
         estado, cat_tienda = pedir(base, "/api/v1/alpez/tienda/catalog")
         skus = {p["sku"] for p in cat_tienda["products"]}
         validar("lo publicado llega a la tienda", nuevo["producto"]["sku"] in skus)
@@ -291,6 +328,9 @@ def main():
         validar("catálogo del mayor responde", estado == 200 and len(catalogo_mayor["products"]) >= 4)
         validar("el mayor no ve lo que carga no publicó",
                 "PRUEBA-INTERNA" not in {p["sku"] for p in catalogo_mayor["products"]})
+        mayor_aceite = next((p for p in catalogo_mayor["products"] if p["sku"] == "ACE-VEG-1L"), {})
+        validar("la foto también sale en el catálogo del mayor",
+                "imagen" in mayor_aceite and not mayor_aceite["imagen"])
 
         print("Caja y auditoría")
         estado, metodos = pedir(base, "/api/v1/alpez/payments/venezuela-methods")

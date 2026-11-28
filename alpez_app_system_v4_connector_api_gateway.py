@@ -119,6 +119,7 @@ def _restore_state(snapshot):
     normalizado = {}
     for sku, valores in guardado.items():
         normalizado[sku] = {**INVENTARIO_ESQUEMA.get(sku, {}), **valores}
+        normalizado[sku].setdefault("imagen", "")
     for sku, valores in INVENTARIO_ESQUEMA.items():
         normalizado.setdefault(sku, dict(valores))
     nob.inventario_nob = normalizado
@@ -237,6 +238,7 @@ class CargaProductoPatch(BaseModel):
     pasillo: Optional[str] = None
     reorder: Optional[int] = None
     publicado: Optional[bool] = None
+    imagen: Optional[str] = None
 
 
 class CargaProductoNuevo(BaseModel):
@@ -248,6 +250,7 @@ class CargaProductoNuevo(BaseModel):
     pasillo: str = "P1-A"
     reorder: int = 20
     publicado: bool = True
+    imagen: str = ""
 
 
 class ManifiestoIn(BaseModel):
@@ -307,6 +310,37 @@ def _sku_libre(nombre: str) -> str:
     return candidato
 
 
+IMAGEN_MAX_CARACTERES = 400_000  # ~300 KB de foto; el navegador la comprime antes de subirla
+_IMAGEN_DATA_URL = re.compile(r"^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=\s]+$")
+
+
+def _validar_imagen(valor: str) -> str:
+    """Acepta un link https o una foto PNG/JPG/WebP ya comprimida en el navegador."""
+    valor = (valor or "").strip()
+    if not valor:
+        return ""
+    if len(valor) > IMAGEN_MAX_CARACTERES:
+        raise HTTPException(status_code=400, detail="La foto pesa demasiado (máximo 300 KB).")
+    if valor.startswith("data:"):
+        if not _IMAGEN_DATA_URL.match(valor):
+            raise HTTPException(status_code=400, detail="La foto tiene que ser PNG, JPG o WebP.")
+        return valor
+    if valor.startswith("https://") or valor.startswith("http://"):
+        return valor
+    raise HTTPException(status_code=400, detail="La foto tiene que ser una imagen o un link https.")
+
+
+def _cambios_para_bitacora(cambios: dict) -> dict:
+    """La foto no se copia entera a la cadena de bloques: hincharía la bitácora."""
+    resumen = {}
+    for campo, valor in cambios.items():
+        if campo == "imagen":
+            resumen[campo] = f"foto {len(valor) // 1024} KB" if valor else "sin foto"
+        else:
+            resumen[campo] = valor
+    return resumen
+
+
 def _fila_carga(sku: str, data: dict) -> dict:
     tasa = nob.tasa_bcv_operativa
     unidades = data["unidades_bulto"]
@@ -324,6 +358,7 @@ def _fila_carga(sku: str, data: dict) -> dict:
         "disponible_unidades": tienda_agent.unidades_disponibles(nob, sku),
         "peso_kg": data["peso_kg"],
         "publicado": data.get("publicado", True),
+        "imagen": data.get("imagen", ""),
         "precio_detal": round(data["costo"] * 1.24, 2),
         "precio_mayor": round(data["costo"] * 1.17, 2),
         "precio_vip": round(data["costo"] * 1.14, 2),
@@ -873,16 +908,19 @@ def carga_actualizar(sku: str, payload: CargaProductoPatch, request: Request):
         raise HTTPException(status_code=400, detail="El bulto debe traer al menos una unidad.")
     if "reorder" in cambios and cambios["reorder"] < 0:
         raise HTTPException(status_code=400, detail="El punto de reorden no puede ser negativo.")
+    if "imagen" in cambios:
+        cambios["imagen"] = _validar_imagen(cambios["imagen"])
 
     for campo, valor in cambios.items():
         data[campo] = valor
+    resumen = _cambios_para_bitacora(cambios)
     sec.registrar_evento_blindado({
         "evento": "CAMBIO_PRODUCTO_APP_CARGA",
         "sku": sku,
-        "cambios": cambios,
+        "cambios": resumen,
         "timestamp": datetime.utcnow().isoformat(),
     })
-    nob.sync_to_nob("ACTUALIZACION_PRODUCTO", {"sku": sku, "cambios": cambios})
+    nob.sync_to_nob("ACTUALIZACION_PRODUCTO", {"sku": sku, "cambios": resumen})
     return {"producto": _fila_carga(sku, data)}
 
 
@@ -894,6 +932,7 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
     if payload.costo <= 0 or payload.unidades_bulto < 1:
         raise HTTPException(status_code=400, detail="Costo y unidades por bulto deben ser mayores que cero.")
 
+    imagen = _validar_imagen(payload.imagen)
     sku = _sku_libre(payload.nombre)
     nob.inventario_nob[sku] = {
         "nob_code": _folio_nob(),
@@ -906,6 +945,7 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
         "unidades_bulto": payload.unidades_bulto,
         "unidades_vendidas": 0,
         "publicado": payload.publicado,
+        "imagen": imagen,
     }
     sec.registrar_evento_blindado({
         "evento": "ALTA_PRODUCTO_APP_CARGA",
