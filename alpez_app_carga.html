@@ -5,6 +5,18 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="theme-color" content="#E4572E" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Alpez Carga" />
+<script>
+  (function () {
+    const token = new URLSearchParams(location.search).get("t");
+    if (!token) return;
+    const enlace = document.createElement("link");
+    enlace.rel = "manifest";
+    enlace.href = `/api/v1/alpez/apps/carga/manifest.json?t=${encodeURIComponent(token)}`;
+    document.head.appendChild(enlace);
+  })();
+</script>
 <title>Alpez Carga · productos y precios</title>
 <style>
   :root {

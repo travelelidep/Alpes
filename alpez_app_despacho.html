@@ -5,11 +5,23 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <meta name="robots" content="noindex, nofollow" />
 <meta name="theme-color" content="#E4572E" />
+<meta name="apple-mobile-web-app-capable" content="yes" />
+<meta name="apple-mobile-web-app-title" content="Alpez Despacho" />
+<script>
+  (function () {
+    const token = new URLSearchParams(location.search).get("t");
+    if (!token) return;
+    const enlace = document.createElement("link");
+    enlace.rel = "manifest";
+    enlace.href = `/api/v1/alpez/apps/despacho/manifest.json?t=${encodeURIComponent(token)}`;
+    document.head.appendChild(enlace);
+  })();
+</script>
 <title>Alpez Despacho · manifiestos y camiones</title>
 <style>
   :root {
     --bg: #FFF7F0; --card: #FFFFFF; --text: #20222B; --muted: #71727A;
-    --accent: #E4572E; --accent-dark: #C2431F; --line: #EADFD6; --ok: #1F7A57; --warn: #B45309;
+    --accent: #E4572E; --accent-dark: #C2431F; --line: #EADFD6; --ok: #1F7A57; --warn: #B45309; --danger: #B3261E;
   }
   * { box-sizing: border-box; }
   body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
@@ -34,6 +46,7 @@
   .chip { display: inline-block; font-size: .66rem; padding: 3px 8px; border-radius: 999px; background: #F3ECE6; color: var(--muted); letter-spacing: .3px; }
   .chip.ok { background: #E7F4EE; color: var(--ok); }
   .chip.warn { background: #FDF1E0; color: var(--warn); }
+  .chip.malo { background: #FBE9E7; color: var(--danger); }
   .aviso { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #20222B; color: #fff; padding: 12px 14px; border-radius: 12px; font-size: .82rem; display: none; }
   .aviso.error { background: #8C2D19; }
   .parada { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; font-size: .78rem; }
@@ -184,7 +197,8 @@ async function ver(manifestId) {
       "<h3>Paradas</h3>" +
       m.hoja_ruta_paradas.map((p) => `
         <div class="parada">
-          <span>#${p.orden_parada} ${p.cliente}<br><span style="color:var(--muted)">${p.direccion}</span></span>
+          <span>#${p.orden_parada} ${p.cliente}<br><span style="color:var(--muted)">${p.direccion}</span>
+          ${p.estado_entrega === "NO_ENTREGADO" ? `<br><span class="chip malo">NO ENTREGADO</span> ${p.motivo_novedad || ""}` : ""}</span>
           ${p.estado_entrega === "ENTREGADO"
             ? `<span class="chip ok">ENTREGADO</span>`
             : `<button class="btn mini" onclick="entregar('${manifestId}','${p.order_id}')">Entregar</button>`}

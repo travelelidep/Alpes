@@ -103,10 +103,13 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   ubicación) y `tienda` (el público compra, sin token).
 - `AgenteApps.firmar(rol, secreto)` firma `<rol>.<expiración>.<hmac>`; el link es
   `/<app>?t=<token>`. `_exigir_app()` acepta el token por `X-Alpez-Token` o por `?t=` y responde
-  401 si falta, está vencido o es de otro rol. El secreto sale de `ALPEZ_APPS_SECRETO` y, si no
-  está, se genera y se guarda en el snapshot.
+  401 si falta, está vencido o es de otro rol. El secreto sale de `ALPEZ_APPS_SECRETO`; si no
+  está, se genera y se guarda en el snapshot. En producción conviene fijar la variable: sin ella,
+  cada reinicio invalida los links ya repartidos (duran 180 días).
 - Un token de un rol no abre otra app: cada HTML pide solo su propio prefijo
   (`/api/v1/alpez/apps/<rol>/...`). Los costos nunca salen en la tienda ni en el rastreo.
+- Cada app es instalable: el HTML pide `/api/v1/alpez/apps/<rol>/manifest.json?t=<token>` y ese
+  manifiesto pone el token en `start_url`, así el ícono del teléfono abre la app ya autenticada.
 - Ubicación sin GPS: el chofer pulsa "Encender y compartir ubicación" y el navegador manda
   `lat`/`lon` a `/api/v1/alpez/apps/ruta/manifiestos/{id}/posicion`. El cliente no ve coordenadas
   sueltas: ve un mapa (`OpenStreetMap embed`), la placa, el chofer, el teléfono y la distancia/ETA.

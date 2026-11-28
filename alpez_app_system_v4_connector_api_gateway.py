@@ -49,7 +49,9 @@ tienda_agent = AgenteTiendaConsumidor()
 referidos_agent = AgenteReferidos()
 apps_agent = AgenteApps()
 rastreo_agent = AgenteRastreo()
-APPS_SECRETO = secrets.token_hex(24)
+# En producción se fija ALPEZ_APPS_SECRETO para que los links del equipo sobrevivan
+# a los reinicios; sin ella se genera uno nuevo en cada arranque.
+APPS_SECRETO = os.environ.get("ALPEZ_APPS_SECRETO") or secrets.token_hex(24)
 POSICIONES = {}
 
 APPROVED_DISPATCH_QUEUE = []
@@ -787,6 +789,34 @@ def audit_global():
 @app.get("/api/v1/alpez/apps")
 def listar_apps(request: Request):
     return {"apps": apps_agent.enlaces(_url_publica(request), APPS_SECRETO)}
+
+
+@app.get("/api/v1/alpez/apps/{rol}/manifest.json", include_in_schema=False)
+def manifest_app(rol: str, request: Request):
+    """Manifiesto PWA del rol. Lleva el token adentro para que el ícono del teléfono abra la app."""
+    _exigir_app(request, rol)
+    meta = apps_agent.ROLES.get(rol)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Esa app no existe.")
+    token = request.headers.get("x-alpez-token") or request.query_params.get("t", "")
+    return {
+        "id": f"/{rol}",
+        "name": f"{meta['nombre']} · {meta['para']}",
+        "short_name": meta["nombre"],
+        "description": meta["descripcion"],
+        "start_url": f"/{rol}?t={token}",
+        "scope": "/",
+        "display": "standalone",
+        "orientation": "portrait",
+        "background_color": "#FFF7F0",
+        "theme_color": "#E4572E",
+        "lang": "es-VE",
+        "icons": [
+            {"src": "/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any"},
+            {"src": "/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable"},
+        ],
+    }
 
 
 @app.get("/carga", include_in_schema=False)

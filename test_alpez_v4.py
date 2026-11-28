@@ -126,6 +126,12 @@ def main():
         validar("los links usan el dominio real", all(a["enlace"].startswith(base) for a in apps["apps"]))
         validar("la tienda se comparte sin token", "t=" not in claves["tienda"]["enlace"])
 
+        estado, manifiesto_pwa = pedir(base, f"/api/v1/alpez/apps/ruta/manifest.json?t={claves['ruta']['token']}")
+        validar("la app del chofer se instala con su token",
+                estado == 200 and claves["ruta"]["token"] in manifiesto_pwa["start_url"])
+        estado, _ = pedir(base, "/api/v1/alpez/apps/ruta/manifest.json")
+        validar("sin token no hay manifiesto", estado == 401)
+
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo")
         validar("sin token no se abren los costos", estado == 401)
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo",

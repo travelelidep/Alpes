@@ -842,7 +842,9 @@
                 <span style="color:#6ee7b7;font-weight:600;">${c.metodo_pago} · ${money(c.monto_usd)}</span>
                 ${c.estado_entrega === "ENTREGADO"
                   ? '<span class="tag tag-green">ENTREGADO</span>'
-                  : `<button class="btn btn-blue" style="padding:6px 10px;font-size:0.72rem;" onclick="marcarEntregado('${m.manifest_id}','${c.order_id}')">Marcar entregado</button>`}
+                  : `<span class="tag ${c.estado_entrega === "NO_ENTREGADO" ? "tag-red" : "tag-blue"}">${c.estado_entrega === "NO_ENTREGADO" ? "NO ENTREGADO" : "PENDIENTE"}</span>
+                     ${c.motivo_novedad ? `<span style="color:#fca5a5;font-size:0.72rem;">${c.motivo_novedad}</span>` : ""}
+                     <button class="btn btn-blue" style="padding:6px 10px;font-size:0.72rem;" onclick="marcarEntregado('${m.manifest_id}','${c.order_id}')">${c.estado_entrega === "NO_ENTREGADO" ? "Reintentar entrega" : "Marcar entregado"}</button>`}
               </span>
             </div>`).join("")}
         </div>
