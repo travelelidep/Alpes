@@ -35,6 +35,16 @@ reloaded at the start of each request.
 Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE`
 (SQLite), so two concurrent requests cannot overwrite each other's writes.
 
+## Production
+
+- URL: https://alpez-app-v4.onrender.com — Render web service `alpez-app-v4`
+  (`srv-dc5knd17lnhs73cbg2bg`), free plan, region oregon, repo `travelelidep/Alpez`, branch `main`.
+- Database: Render Postgres `alpez-db` (`dpg-dc5knt97lnhs73cbi5og-a`), injected as `DATABASE_URL`.
+- Free plan sleeps after ~15 min idle; the first request then takes 30-50 s. That is not a bug.
+- The free Postgres expires 30 days after creation; upgrade it or point `DATABASE_URL` at another
+  Postgres before then.
+- `vercel.json` + `api/index.py` are kept as an alternative serverless target; nothing deploys with them today.
+
 ## Invariants
 
 - Price tiers are computed from cost in `AgentePosteo.generar_catalogo_alpez`: 1.24 retail,
