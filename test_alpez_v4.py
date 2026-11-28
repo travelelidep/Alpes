@@ -63,6 +63,8 @@ def main():
     entorno = dict(os.environ)
     entorno["ALPEZ_DATABASE_URL"] = f"sqlite:///{carpeta}/estado.db"
     entorno["ALPEZ_WHATSAPP_DESPACHO"] = "584140000000"
+    entorno.pop("ALPEZ_CUENTAS", None)
+    entorno["ALPEZ_CUENTAS_ARCHIVO"] = f"{carpeta}/sin_cuentas.json"
 
     proceso = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "alpez_app_system_v4_connector_api_gateway:app",
@@ -337,6 +339,36 @@ def main():
         validar("medios de pago Venezuela", estado == 200 and "PAGO_MOVIL_INTERBANCARIO" in metodos["metodos"])
         estado, cajas = pedir(base, "/api/v1/alpez/stores/registers")
         validar("cajas multi-tienda", estado == 200 and len(cajas["registers"]) == 4)
+        estado, cuentas = pedir(base, "/api/v1/alpez/bank-accounts")
+        validar("sin datos reales el sistema no muestra ninguna cuenta",
+                estado == 200 and cuentas["accounts"] == [], str(cuentas)[:160])
+        estado, recomendada = pedir(
+            base, "/api/v1/alpez/payments/recommend-account"
+                  "?metodo_pago=PAGO_MOVIL_INTERBANCARIO&banco_cliente=0102&monto_usd=50")
+        validar("la indicación de pago avisa que falta cargar la cuenta",
+                estado == 200 and recomendada["cuenta_destino"] is None
+                and "confirmar" in recomendada["instruccion"], str(recomendada)[:160])
+
+        from alpez_app_system_v4_agents_orchestrator import cargar_cuentas_empresa
+        os.environ["ALPEZ_CUENTAS"] = json.dumps([{
+            "bank_code": "0102", "numero": "0102-0000-00-0000000000",
+            "telefono_pm": "0414-0000000", "limite_diario_usd": 1000,
+        }])
+        configuradas = cargar_cuentas_empresa()
+        os.environ.pop("ALPEZ_CUENTAS", None)
+        validar("la cuenta configurada hereda el RIF y el titular reales",
+                len(configuradas) == 1 and configuradas[0]["rif"] == "J-50489210-4"
+                and configuradas[0]["titular"] == "DISTRIBUIDORA ALPEZ C.A.", str(configuradas)[:200])
+        os.environ["ALPEZ_CUENTAS"] = json.dumps([{"bank_code": "0102"}])
+        try:
+            cargar_cuentas_empresa()
+            rechazo = ""
+        except ValueError as exc:
+            rechazo = str(exc)
+        finally:
+            os.environ.pop("ALPEZ_CUENTAS", None)
+        validar("una cuenta sin número se rechaza", "numero" in rechazo, rechazo)
+
         estado, auditoria = pedir(base, "/api/v1/alpez/audit/global")
         validar("auditoría global", estado == 200 and "auditor_status" in auditoria)
 

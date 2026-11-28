@@ -667,6 +667,22 @@
 
   function renderBankAccounts() {
     const grid = document.getElementById("bank-accounts-grid");
+    if (!state.accounts.length) {
+      grid.innerHTML = `
+        <div class="card" style="grid-column:1 / -1; border-color:#B3261E;">
+          <span class="tag tag-red">CUENTAS POR CONFIRMAR</span>
+          <h3>Faltan las cuentas bancarias reales</h3>
+          <p style="font-size:0.82rem;color:var(--muted);margin-top:6px;">
+            El sistema no muestra ninguna cuenta hasta que el área administrativa cargue los datos
+            verificados en <code>ALPEZ_CUENTAS</code> (o en el archivo <code>alpez_cuentas.json</code>).
+            Mientras tanto, el pago se coordina con despacho.
+          </p>
+          <p style="font-size:0.82rem;color:var(--muted);margin-top:6px;">
+            Titular: <strong>DISTRIBUIDORA ALPEZ C.A.</strong> · RIF: <strong>J-50489210-4</strong>
+          </p>
+        </div>`;
+      return;
+    }
     grid.innerHTML = state.accounts.map(c => `
       <div class="card">
         <span class="tag tag-blue">CUENTA AUDITADA ALPEZ · ${c.bank_code}</span>

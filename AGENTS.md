@@ -98,6 +98,24 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - Todo `imagen` se imprime escapado (`escapar()`) en la carga, la tienda y el panel; el backend
   filtra igual, pero un link https viene de afuera.
 
+## Cuentas bancarias y tasa (datos reales por configuración)
+
+- El código **no** contiene números de cuenta, teléfonos de Pago Móvil ni correos de Zelle. Solo es
+  real el RIF `J-50489210-4` y el titular, y ambos se pueden mover con `ALPEZ_RIF` / `ALPEZ_TITULAR`.
+- `cargar_cuentas_empresa()` (orquestador) lee `ALPEZ_CUENTAS` (JSON en una línea) o, si la variable
+  está vacía, el archivo `alpez_cuentas.json` de la raíz (ignorado por git). Formato en
+  `alpez_cuentas.ejemplo.json`: `bank_code` y `numero` son obligatorios; `bank_name`, `tipo`, `rif`,
+  `titular`, `telefono_pm`, `limite_diario_usd`, `acumulado_hoy_usd` y `activa` se completan solos.
+- Sin configuración la lista queda vacía: `/api/v1/alpez/bank-accounts` devuelve `[]`, el panel pinta
+  "CUENTAS POR CONFIRMAR" y `recommend-account` responde "coordina el pago con despacho" con
+  `cuenta_destino: null`. Nunca se inventa una cuenta para llenar la pantalla.
+- Si el JSON trae una cuenta sin `numero` o sin `bank_code`, el arranque falla con `ValueError`: mejor
+  romper que acreditar a ciegas.
+- `acumulado_hoy_usd` es el saldo de trabajo del día; se reinicia cuando el área administrativa lo
+  quiera, no lo calcula el sistema.
+- La tasa entra por `ALPEZ_TASA_BCV`; sin esa variable queda 46,50 como respaldo de demostración. No
+  hay consulta al BCV todavía: si la tasa cambia, hay que actualizar la variable y reiniciar.
+
 ## Links de marketing y referidos
 
 - `AgenteReferidos` guarda los códigos a mano: `ALPEZ` (casa matriz), `CARLOS-NORTE` (RUTA-NORTE)

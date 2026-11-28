@@ -2,8 +2,10 @@ import hashlib
 import hmac
 import json
 import math
+import os
 import time
 import uuid
+from pathlib import Path
 from datetime import datetime
 from typing import Dict, List, Any, Optional
 
@@ -18,6 +20,54 @@ from typing import Dict, List, Any, Optional
 # ============================================================================
 
 SECRET_LEDGER_KEY = b"ALPEZ-NOB-ZERO-TRUST-MASTER-KEY-2026"
+
+RIF_ALPEZ = os.environ.get("ALPEZ_RIF", "J-50489210-4")
+TITULAR_ALPEZ = os.environ.get("ALPEZ_TITULAR", "DISTRIBUIDORA ALPEZ C.A.")
+RUTA_CUENTAS = Path(os.environ.get("ALPEZ_CUENTAS_ARCHIVO", "alpez_cuentas.json"))
+
+
+def cargar_cuentas_empresa() -> List[Dict[str, Any]]:
+    """Cuentas reales desde ALPEZ_CUENTAS (JSON) o alpez_cuentas.json.
+
+    Sin configuración devuelve una lista vacía: el sistema avisa "cuenta por
+    confirmar" en vez de mostrar números de cuenta que nadie verificó.
+    """
+    crudo = os.environ.get("ALPEZ_CUENTAS", "").strip()
+    origen = "ALPEZ_CUENTAS"
+    if not crudo and RUTA_CUENTAS.exists():
+        crudo = RUTA_CUENTAS.read_text(encoding="utf-8")
+        origen = str(RUTA_CUENTAS)
+    if not crudo:
+        return []
+    try:
+        datos = json.loads(crudo)
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{origen} no es JSON válido: {exc}") from exc
+    if not isinstance(datos, list):
+        raise ValueError(f"{origen} debe ser una lista de cuentas")
+
+    cuentas = []
+    for indice, crudo_cta in enumerate(datos, start=1):
+        if not isinstance(crudo_cta, dict):
+            raise ValueError(f"La cuenta #{indice} de {origen} debe ser un objeto")
+        cta = dict(crudo_cta)
+        banco = str(cta.get("bank_code", "")).strip().upper()
+        numero = str(cta.get("numero", "")).strip()
+        if not banco or not numero:
+            raise ValueError(f"La cuenta #{indice} de {origen} necesita bank_code y numero")
+        cta["account_id"] = str(cta.get("account_id") or f"CTA-{banco}-{indice:02d}")
+        cta["bank_code"] = banco
+        cta["bank_name"] = str(cta.get("bank_name") or BANCOS_VENEZUELA.get(banco, banco))
+        cta["numero"] = numero
+        cta["rif"] = str(cta.get("rif") or RIF_ALPEZ)
+        cta["titular"] = str(cta.get("titular") or TITULAR_ALPEZ)
+        cta["telefono_pm"] = str(cta.get("telefono_pm") or "N/A")
+        cta["tipo"] = str(cta.get("tipo") or "PAGO_MOVIL_Y_CORRIENTE_BS")
+        cta["limite_diario_usd"] = float(cta.get("limite_diario_usd") or 0)
+        cta["acumulado_hoy_usd"] = float(cta.get("acumulado_hoy_usd") or 0)
+        cta["activa"] = bool(cta.get("activa", True))
+        cuentas.append(cta)
+    return cuentas
 
 BANCOS_VENEZUELA = {
     "0102": "Banco de Venezuela (BDV)",
@@ -68,7 +118,7 @@ METODOS_PAGO_VZLA = [
 class SistemaNobAdapter:
     """Adaptador bidireccional oficial con el ERP Sistema NOB (Alpez Distribuidora)."""
     def __init__(self):
-        self.tasa_bcv_operativa = 46.50
+        self.tasa_bcv_operativa = float(os.environ.get("ALPEZ_TASA_BCV") or 46.50)
         self.inventario_nob = {
             "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True},
             "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0, "publicado": True},
@@ -718,64 +768,21 @@ class AgenteCajaArqueoMultiTienda:
 class AgenteCuentasBancariasAuditor:
     """Indica cuentas bancarias para acreditar y audita saldos entre cajas, bancos y Sistema NOB."""
     def __init__(self):
-        self.cuentas_empresa = [
-            {
-                "account_id": "CTA-BDV-01",
-                "bank_code": "0102",
-                "bank_name": "Banco de Venezuela (BDV)",
-                "tipo": "PAGO_MOVIL_Y_CORRIENTE_BS",
-                "numero": "0102-0552-21-0000489123",
-                "rif": "J-50489210-4",
-                "telefono_pm": "0414-6009911",
-                "titular": "DISTRIBUIDORA ALPEZ C.A.",
-                "limite_diario_usd": 30000.0,
-                "acumulado_hoy_usd": 11400.0,
-                "activa": True
-            },
-            {
-                "account_id": "CTA-BANESCO-01",
-                "bank_code": "0134",
-                "bank_name": "Banesco Banco Universal",
-                "tipo": "PAGO_MOVIL_Y_CORRIENTE_BS",
-                "numero": "0134-0071-85-0711094822",
-                "rif": "J-50489210-4",
-                "telefono_pm": "0424-6009922",
-                "titular": "DISTRIBUIDORA ALPEZ C.A.",
-                "limite_diario_usd": 35000.0,
-                "acumulado_hoy_usd": 14200.0,
-                "activa": True
-            },
-            {
-                "account_id": "CTA-BNC-USD-01",
-                "bank_code": "0191",
-                "bank_name": "Banco Nacional de Crédito (BNC)",
-                "tipo": "CUENTA_CUSTODIA_DIVISAS_USD",
-                "numero": "0191-0118-44-2100087412",
-                "rif": "J-50489210-4",
-                "telefono_pm": "0412-6009933",
-                "titular": "DISTRIBUIDORA ALPEZ C.A.",
-                "limite_diario_usd": 40000.0,
-                "acumulado_hoy_usd": 8900.0,
-                "activa": True
-            },
-            {
-                "account_id": "CTA-ZELLE-01",
-                "bank_code": "ZELLE",
-                "bank_name": "Bank of America / Zelle Corporativo",
-                "tipo": "ZELLE_USD",
-                "numero": "pagos@alpezapp.com",
-                "rif": "ALPEZ CORP LLC",
-                "telefono_pm": "N/A",
-                "titular": "ALPEZ DISTRIBUTION LLC",
-                "limite_diario_usd": 50000.0,
-                "acumulado_hoy_usd": 16500.0,
-                "activa": True
-            }
-        ]
+        self.cuentas_empresa = cargar_cuentas_empresa()
 
     def indicar_cuenta_acreditacion(self, metodo_pago: str, banco_cliente: str, monto_usd: float) -> Dict[str, Any]:
+        if not self.cuentas_empresa:
+            return {
+                "instruccion": "Cuentas Alpez por confirmar. Coordina el pago con despacho antes de acreditar.",
+                "cuenta_destino": None
+            }
         if "ZELLE" in metodo_pago:
-            cta = next(c for c in self.cuentas_empresa if c["bank_code"] == "ZELLE" and c["activa"])
+            cta = next((c for c in self.cuentas_empresa if c["bank_code"] == "ZELLE" and c["activa"]), None)
+            if cta is None:
+                return {
+                    "instruccion": "Zelle no está habilitado en las cuentas cargadas. Coordina con despacho.",
+                    "cuenta_destino": None
+                }
             return {
                 "instruccion": "Acreditar vía Zelle Corporativo Alpez (colocar N° de pedido en el memo).",
                 "cuenta_destino": cta
@@ -798,7 +805,8 @@ class AgenteCuentasBancariasAuditor:
                 "instruccion": "Sin cupo diario disponible en ninguna cuenta Alpez. Requiere autorización del director financiero.",
                 "cuenta_destino": None
             }
-        mejor_cta = min(candidatas, key=lambda x: x["acumulado_hoy_usd"] / x["limite_diario_usd"])
+        mejor_cta = min(candidatas, key=lambda x: (
+            x["acumulado_hoy_usd"] / x["limite_diario_usd"] if x["limite_diario_usd"] > 0 else 1.0))
         return {
             "instruccion": f"Pago Interbancario desde {BANCOS_VENEZUELA.get(banco_cliente, banco_cliente)}. Acreditar en cuenta receptora Alpez:",
             "cuenta_destino": mejor_cta

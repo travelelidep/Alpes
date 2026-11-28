@@ -1,0 +1,12 @@
+[
+  {
+    "bank_code": "0102",
+    "numero": "0102-0000-00-0000000000",
+    "telefono_pm": "0414-0000000",
+    "titular": "DISTRIBUIDORA ALPEZ C.A.",
+    "rif": "J-50489210-4",
+    "tipo": "PAGO_MOVIL_Y_CORRIENTE_BS",
+    "limite_diario_usd": 30000,
+    "activa": true
+  }
+]
