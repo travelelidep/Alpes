@@ -36,7 +36,14 @@ auditor_agent = AgenteCuentasBancariasAuditor()
 
 APPROVED_DISPATCH_QUEUE = []
 GENERATED_MANIFESTS = []
+MIN_DELIVERY_ORDER_USD = 80.00
 FRONTEND_PATH = Path(__file__).with_name("alpez_app_system_v4_frontend_index.html")
+MANIFEST_PATH = Path(__file__).with_name("manifest.json")
+SW_PATH = Path(__file__).with_name("sw.js")
+ICONS = {
+    "icon-192.png": Path(__file__).with_name("icon-192.png"),
+    "icon-512.png": Path(__file__).with_name("icon-512.png"),
+}
 
 _DSN = dsn_from_env(os.environ)
 STORE = StateStore(_DSN) if _DSN else None
@@ -136,8 +143,17 @@ def get_catalog():
     return {
         "brand": "Alpez App",
         "exchange_rate_ves": nob.tasa_bcv_operativa,
-        "min_delivery_order_usd": 80.00,
+        "min_delivery_order_usd": MIN_DELIVERY_ORDER_USD,
         "products": posteo_agent.generar_catalogo_alpez(nob)
+    }
+
+@app.get("/api/v1/alpez/config")
+def get_app_config():
+    """Ajustes de la tienda que el vendedor necesita en el teléfono."""
+    return {
+        "whatsapp_despacho": os.environ.get("ALPEZ_WHATSAPP_DESPACHO", ""),
+        "exchange_rate_ves": nob.tasa_bcv_operativa,
+        "min_delivery_order_usd": MIN_DELIVERY_ORDER_USD,
     }
 
 @app.post("/api/v1/alpez/orders")
@@ -283,3 +299,18 @@ def audit_global():
 @app.get("/", include_in_schema=False)
 def serve_frontend():
     return FileResponse(FRONTEND_PATH)
+
+@app.get("/manifest.json", include_in_schema=False)
+def serve_manifest():
+    return FileResponse(MANIFEST_PATH, media_type="application/manifest+json")
+
+@app.get("/sw.js", include_in_schema=False)
+def serve_service_worker():
+    return FileResponse(SW_PATH, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+@app.get("/{icon_name}", include_in_schema=False)
+def serve_icon(icon_name: str):
+    ruta = ICONS.get(icon_name)
+    if ruta is None:
+        raise HTTPException(status_code=404, detail="Icono no encontrado")
+    return FileResponse(ruta, media_type="image/png")

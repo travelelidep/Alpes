@@ -165,6 +165,7 @@ class AgentePosteo:
             catalogo.append({
                 "sku": sku,
                 "nombre": data["nombre"],
+                "barcode": data["nob_code"],
                 "pasillo": data["pasillo"],
                 "stock": data["stock"],
                 "peso_kg": data["peso_kg"],

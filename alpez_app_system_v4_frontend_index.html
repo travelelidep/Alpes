@@ -3,6 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#0b1120" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="/manifest.json" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <title>Alpez App | Consumo Masivo, Cajas Multi-Tienda, Pagos Vzla & Sistema NOB</title>
   <style>
     :root {
@@ -194,6 +199,12 @@
       🇻🇪 <strong>Alpez App Venezuela:</strong> Compra por bultos con precios escalonados Alpez. Soporta Pago Móvil Interbancario, Punto de Venta, BiopagoBDV, Transferencias (todos los bancos), Zelle, Efectivo USD/Bs y Cashea.
     </div>
 
+    <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
+      <input id="catalog-search" type="search" placeholder="Buscar por nombre, SKU o código de barras…"
+             oninput="renderProducts()"
+             style="flex:1;min-width:220px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);font-size:0.9rem;" />
+    </div>
+
     <div class="grid" id="product-grid"></div>
 
     <div class="card" style="margin-top:16px;">
@@ -258,6 +269,8 @@
 
       <div class="account-box" id="recommended-account-box"></div>
     </div>
+
+    <div id="order-result" style="margin-top:16px;"></div>
   </div>
 
   <!-- TAB 2: AGENTE DE CAJA Y ARQUEO MULTI-TIENDA -->
@@ -349,6 +362,7 @@
     routes: [],
     manifests: [],
     pendingOrders: [],
+    whatsapp: "",
     ledger: { blocks: [], integrity: null, alerts: [] }
   };
 
@@ -413,9 +427,17 @@
 
   function renderProducts() {
     const grid = document.getElementById("product-grid");
-    const visibles = state.products.filter(p => p.estado_app !== "AGOTADO_OCULTO");
+    const query = (document.getElementById("catalog-search").value || "").trim().toLowerCase();
+    const visibles = state.products
+      .filter(p => p.estado_app !== "AGOTADO_OCULTO")
+      .filter(p => !query
+        || p.nombre.toLowerCase().includes(query)
+        || p.sku.toLowerCase().includes(query)
+        || (p.barcode || "").toLowerCase().includes(query));
     if (!visibles.length) {
-      grid.innerHTML = `<p style="color:var(--muted);">Sin productos publicados en este momento.</p>`;
+      grid.innerHTML = query
+        ? `<p style="color:var(--muted);">Ningún producto coincide con la búsqueda.</p>`
+        : `<p style="color:var(--muted);">Sin productos publicados en este momento.</p>`;
       return;
     }
     grid.innerHTML = visibles.map(p => {
@@ -572,7 +594,7 @@
       renderProducts();
       updateCartSummary();
       await refreshAll();
-      alert(`Pedido ${orderId} aprobado.\nFactura NOB: ${res.nob.nob_doc_number}\nCobro registrado en ${registerId} (hash ${cobro.hash}) y enviado al Encargado de Despacho.`);
+      mostrarResultadoPedido({ orderId, nobRef: res.nob.nob_doc_number, hash: cobro.hash, registerId, totals, items, customerName, customerPhone, customerAddress, routeId, method, ref });
     } catch (e) {
       alert("No se pudo procesar el pedido: " + e.message);
     }
@@ -862,9 +884,45 @@
     await Promise.all([refreshRegisters(), refreshAccounts(), refreshRoutes(), refreshDispatch(), refreshLedger()]);
   }
 
+  function mostrarResultadoPedido(d) {
+    const lineas = d.items
+      .map(i => `• ${i.qty}x ${(state.products.find(p => p.sku === i.sku) || {}).nombre || i.sku}`)
+      .join("\n");
+    const detalle = [
+      `Pedido ${d.orderId}`,
+      `Cliente: ${d.customerName}`,
+      `Telefono: ${d.customerPhone}`,
+      `Direccion: ${d.customerAddress}`,
+      `Ruta: ${d.routeId}`,
+      `Pago: ${d.method.replace(/_/g, " ").toLowerCase()} (ref ${d.ref})`,
+      "",
+      lineas,
+      "",
+      `Total: ${money(d.totals.usd)} (${bs(d.totals.usd * state.tasa)})`,
+      `Factura NOB: ${d.nobRef}`
+    ].join("\n");
+    const wa = state.whatsapp
+      ? `<a target="_blank" rel="noopener" href="https://wa.me/${state.whatsapp}?text=${encodeURIComponent(detalle)}"
+            style="display:inline-block;margin-top:10px;background:#25d366;color:#062b13;padding:10px 16px;border-radius:10px;font-weight:700;text-decoration:none;">
+           📲 Enviar al despacho por WhatsApp
+         </a>`
+      : `<p style="font-size:0.8rem;color:var(--muted);margin-top:8px;">Define ALPEZ_WHATSAPP_DESPACHO en el servicio para enviar el pedido por WhatsApp.</p>`;
+
+    const caja = document.getElementById("order-result");
+    caja.innerHTML = `
+      <div class="card" style="border:1px solid var(--accent-2);">
+        <h3 style="color:var(--accent-2);">✅ Pedido ${d.orderId} aprobado y cobrado</h3>
+        <p style="font-size:0.86rem;margin-top:6px;">Factura NOB <strong>${d.nobRef}</strong> · cobro en ${d.registerId} · hash <code style="font-size:0.78rem;">${d.hash}</code></p>
+        <p style="font-size:0.86rem;margin-top:4px;">Enviado al Encargado de Despacho.</p>
+        ${wa}
+      </div>`;
+    caja.scrollIntoView({ behavior: "smooth", block: "center" });
+  }
+
   async function init() {
     try {
-      const cat = await api("/api/v1/alpez/catalog");
+      const [cat, cfg] = await Promise.all([api("/api/v1/alpez/catalog"), api("/api/v1/alpez/config").catch(() => ({}))]);
+      state.whatsapp = (cfg.whatsapp_despacho || "").replace(/[^0-9]/g, "");
       state.tasa = cat.exchange_rate_ves;
       state.minOrder = cat.min_delivery_order_usd;
       state.products = cat.products;
@@ -877,6 +935,10 @@
     } catch (e) {
       setStatus("error", "No se pudo conectar con el API Alpez: " + e.message);
     }
+  }
+
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => navigator.serviceWorker.register("/sw.js").catch(() => {}));
   }
 
   init();

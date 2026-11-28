@@ -9,10 +9,19 @@
           "alpez_app_system_v4_agents_orchestrator.py",
           "alpez_app_system_v4_connector_api_gateway.py",
           "alpez_app_system_v4_frontend_index.html",
-          "alpez_state_store.py"
+          "alpez_state_store.py",
+          "manifest.json",
+          "sw.js",
+          "icon-192.png",
+          "icon-512.png"
         ]
       }
     }
   ],
-  "routes": [{ "src": "/(.*)", "dest": "api/index.py" }]
+  "routes": [
+    {
+      "src": "/(.*)",
+      "dest": "api/index.py"
+    }
+  ]
 }

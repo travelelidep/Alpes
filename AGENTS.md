@@ -45,6 +45,14 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   Postgres before then.
 - `vercel.json` + `api/index.py` are kept as an alternative serverless target; nothing deploys with them today.
 
+## PWA y avisos al despacho
+
+- `manifest.json`, `sw.js`, `icon-192.png`, `icon-512.png` los sirve el gateway; la app se instala
+  desde el navegador del teléfono en modo standalone.
+- El service worker nunca cachea `/api/*`: un precio o stock viejo en caja es peor que un error.
+- `ALPEZ_WHATSAPP_DESPACHO` (solo dígitos, con código de país) habilita el botón de WhatsApp en el
+  resumen del pedido. Sin esa variable el panel muestra la instrucción en vez del botón.
+
 ## Invariants
 
 - Price tiers are computed from cost in `AgentePosteo.generar_catalogo_alpez`: 1.24 retail,
