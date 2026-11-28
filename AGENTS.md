@@ -143,6 +143,11 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   401 si falta, está vencido o es de otro rol. El secreto sale de `ALPEZ_APPS_SECRETO`; si no
   está, se genera y se guarda en el snapshot. En producción conviene fijar la variable: sin ella,
   cada reinicio invalida los links ya repartidos (duran 180 días).
+- `arrancar_alpez.sh` es la forma normal de levantar el servicio: exporta `ALPEZ_APPS_SECRETO`
+  desde `alpez_secreto_local.txt` (permiso 600, ignorado por git), así reiniciar no cambia los
+  links. Ese archivo es un secreto: no se copia fuera del servidor ni se sube al repositorio.
+- `AgenteApps.firmar()` redondea el vencimiento a medianoche; por eso el panel devuelve el mismo
+  texto de link durante todo el día en vez de uno nuevo en cada consulta.
 - Un token de un rol no abre otra app: cada HTML pide solo su propio prefijo
   (`/api/v1/alpez/apps/<rol>/...`). Los costos nunca salen en la tienda ni en el rastreo.
 - Cada app es instalable: el HTML pide `/api/v1/alpez/apps/<rol>/manifest.json?t=<token>` y ese

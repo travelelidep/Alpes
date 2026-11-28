@@ -2,3 +2,4 @@ __pycache__/
 *.pyc
 server.log
 alpez_cuentas.json
+alpez_secreto_local.txt

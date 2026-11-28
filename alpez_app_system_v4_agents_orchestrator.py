@@ -436,7 +436,8 @@ class AgenteApps:
     }
 
     def firmar(self, rol: str, secreto: str, dias: int = 180) -> str:
-        expira = int(time.time()) + dias * 86400
+        # Vence a medianoche: el texto del link no cambia en cada consulta del panel
+        expira = (int(time.time()) // 86400 + dias) * 86400
         firma = hmac.new(secreto.encode(), f"{rol}:{expira}".encode(), hashlib.sha256).hexdigest()[:40]
         return f"{rol}.{expira}.{firma}"
 
