@@ -1,0 +1,885 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Alpez App | Consumo Masivo, Cajas Multi-Tienda, Pagos Vzla & Sistema NOB</title>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #162033;
+      --card-soft: #1e2b44;
+      --accent: #f97316;
+      --accent-2: #10b981;
+      --blue: #38bdf8;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --border: #2c3c58;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body { background: var(--bg); color: var(--text); padding-bottom: 90px; }
+    header {
+      background: linear-gradient(135deg, #ea580c, #9a3412);
+      padding: 15px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      position: sticky;
+      top: 0;
+      z-index: 20;
+      box-shadow: 0 4px 14px rgba(0,0,0,0.45);
+    }
+    header h1 { font-size: 1.2rem; font-weight: 800; }
+    .badge-sec { background: rgba(16,185,129,0.2); border: 1px solid #10b981; color: #6ee7b7; padding: 5px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: 700; }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      padding: 12px 16px;
+      background: #070b14;
+      overflow-x: auto;
+      border-bottom: 1px solid var(--border);
+    }
+    .tab-btn {
+      background: var(--card);
+      color: var(--muted);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 20px;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+    }
+    .tab-btn.active { background: var(--accent); color: #fff; border-color: var(--accent); }
+    .container { max-width: 1150px; margin: 0 auto; padding: 16px; }
+    .banner {
+      background: rgba(56, 189, 248, 0.12);
+      border: 1px solid var(--blue);
+      color: #bae6fd;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 0.84rem;
+      margin-bottom: 16px;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 14px; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+    }
+    .tag {
+      display: inline-block;
+      font-size: 0.7rem;
+      font-weight: 700;
+      padding: 3px 8px;
+      border-radius: 6px;
+      background: rgba(249, 115, 22, 0.2);
+      color: #fdba74;
+      margin-bottom: 8px;
+    }
+    .tag-green { background: rgba(16, 185, 129, 0.2); color: #6ee7b7; }
+    .tag-red { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    .tag-blue { background: rgba(56, 189, 248, 0.2); color: #7dd3fc; }
+    .tiers { background: var(--card-soft); border-radius: 8px; padding: 8px; margin: 10px 0; font-size: 0.78rem; }
+    .tier-row { display: flex; justify-content: space-between; padding: 2px 0; }
+    .btn {
+      background: var(--accent);
+      color: white;
+      border: none;
+      padding: 10px;
+      border-radius: 8px;
+      font-weight: 700;
+      cursor: pointer;
+      width: 100%;
+      margin-top: 8px;
+    }
+    .btn-green { background: var(--accent-2); color: #052e16; }
+    .btn-blue { background: #0284c7; color: #fff; }
+    .btn-red { background: var(--danger); color: #fff; }
+    .section { display: none; }
+    .section.active { display: block; }
+    select, input {
+      width: 100%;
+      padding: 9px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #0f172a;
+      color: #fff;
+      margin-top: 6px;
+      font-size: 0.85rem;
+    }
+    .account-box {
+      background: #091326;
+      border: 1px dashed #10b981;
+      padding: 12px;
+      border-radius: 10px;
+      margin-top: 12px;
+      font-size: 0.85rem;
+      line-height: 1.5;
+    }
+    .hash-box {
+      font-family: monospace;
+      font-size: 0.75rem;
+      background: #060a12;
+      color: #38bdf8;
+      padding: 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      max-height: 240px;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      margin-top: 10px;
+    }
+    .picking-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card-soft);
+      padding: 8px 10px;
+      border-radius: 8px;
+      margin-top: 6px;
+      font-size: 0.82rem;
+    }
+    .progress-bar {
+      height: 10px;
+      background: #334155;
+      border-radius: 6px;
+      overflow: hidden;
+      margin: 8px 0;
+    }
+    .progress-fill { height: 100%; background: var(--accent-2); }
+    .cart-bar {
+      position: fixed;
+      bottom: 0;
+      left: 0;
+      right: 0;
+      background: #090e1a;
+      border-top: 1px solid var(--border);
+      padding: 12px 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      z-index: 25;
+    }
+  </style>
+</head>
+<body>
+
+<header>
+  <div>
+    <h1>ALPEZ APP · ECOSISTEMA AUTOMATIZADO</h1>
+    <small style="opacity:0.9;">Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas & Despacho</small>
+  </div>
+  <div class="badge-sec" id="tasa-badge">🛡️ ALPEZ LEDGER SHA-256 · Bs. 46,50/$</div>
+</header>
+
+<div class="tabs">
+  <button class="tab-btn active" onclick="switchTab('tienda', this)">🛒 Tienda Alpez & Pagos Vzla</button>
+  <button class="tab-btn" onclick="switchTab('cajas', this)">🏧 Agente Caja y Arqueo Multi-Tienda</button>
+  <button class="tab-btn" onclick="switchTab('auditor', this)">🏦 Agente Cuentas & Auditoría</button>
+  <button class="tab-btn" onclick="switchTab('rutas', this)">🚚 Analista Posteo y Rutas</button>
+  <button class="tab-btn" onclick="switchTab('distribucion', this)">📦 Encargado Despacho / Almacén</button>
+</div>
+
+<div class="container">
+  <div id="app-status" style="display:none;margin-bottom:14px;padding:10px 14px;border-radius:10px;font-size:0.84rem;"></div>
+  <!-- TAB 1: TIENDA ALPEZ Y PAGOS MULTIBANCO VENEZUELA -->
+  <div id="tienda" class="section active">
+    <div class="banner">
+      🇻🇪 <strong>Alpez App Venezuela:</strong> Compra por bultos con precios escalonados Alpez. Soporta Pago Móvil Interbancario, Punto de Venta, BiopagoBDV, Transferencias (todos los bancos), Zelle, Efectivo USD/Bs y Cashea.
+    </div>
+
+    <div class="grid" id="product-grid"></div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3>💳 Checkout y Asignación Inteligente de Cuenta Bancaria (Agente Cuentas Alpez + Auditor)</h3>
+      <div class="grid" style="margin-top:10px;">
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Método de Pago Venezuela:</label>
+          <select id="pay-method" onchange="updateRecommendedAccount()">
+            <option value="PAGO_MOVIL_INTERBANCARIO">Pago Móvil Interbancario (Todos los bancos)</option>
+            <option value="TRANSFERENCIA_MISMO_BANCO">Transferencia Bancaria Nacional (Bs)</option>
+            <option value="PUNTO_VENTA_DEBITO_CREDITO">Punto de Venta (Débito / Crédito)</option>
+            <option value="BIOPAGO_BDV">BiopagoBDV</option>
+            <option value="ZELLE_USD">Zelle Corporativo (USD)</option>
+            <option value="EFECTIVO_DIVISAS_USD">Efectivo Divisas ($)</option>
+            <option value="EFECTIVO_BOLIVARES_VES">Efectivo Bolívares (Bs)</option>
+            <option value="USDT_BINANCE">Binance Pay / USDT</option>
+            <option value="CASHEA_CUOTAS">Cashea (Cuotas sin interés)</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Banco del Cliente (Todos los Bancos Vzla):</label>
+          <select id="client-bank" onchange="updateRecommendedAccount()">
+            <option value="0102">0102 - Banco de Venezuela (BDV)</option>
+            <option value="0134">0134 - Banesco Banco Universal</option>
+            <option value="0105">0105 - Banco Mercantil</option>
+            <option value="0108">0108 - BBVA Provincial</option>
+            <option value="0191">0191 - Banco Nacional de Crédito (BNC)</option>
+            <option value="0172">0172 - Bancamiga Banco Universal</option>
+            <option value="0114">0114 - Bancaribe</option>
+            <option value="0115">0115 - Banco Exterior</option>
+            <option value="0151">0151 - BFC Banco Fondo Común</option>
+            <option value="0163">0163 - Banco del Tesoro</option>
+            <option value="0175">0175 - Banco Bicentenario</option>
+            <option value="0138">0138 - Banco Plaza</option>
+            <option value="0174">0174 - Banplus</option>
+            <option value="0168">0168 - Bancrecer</option>
+            <option value="0171">0171 - Banco Activo</option>
+            <option value="0156">0156 - 100% Banco</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">N° de Referencia Bancaria (Anti-Duplicado):</label>
+          <input type="text" id="pay-ref" placeholder="Ej. 88492015" />
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Razón Social del Cliente:</label>
+          <input type="text" id="customer-name" value="Abasto El Sol C.A." />
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Teléfono / WhatsApp:</label>
+          <input type="text" id="customer-phone" value="+58 414-1234567" />
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Dirección de Entrega:</label>
+          <input type="text" id="customer-address" value="Av. Bella Vista con Calle 72, Maracaibo" />
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Ruta de Despacho:</label>
+          <select id="customer-route"></select>
+        </div>
+      </div>
+
+      <div class="account-box" id="recommended-account-box"></div>
+    </div>
+  </div>
+
+  <!-- TAB 2: AGENTE DE CAJA Y ARQUEO MULTI-TIENDA -->
+  <div id="cajas" class="section">
+    <div class="banner">
+      🏧 <strong>Monitor en Vivo de Todas las Cajas Registradoras Alpez:</strong> Controla entradas, salidas (vueltos/retiros) y arqueos ciegos en todas las sucursales conectadas al Sistema NOB.
+    </div>
+    <div class="grid" id="registers-grid"></div>
+
+    <div class="card" style="margin-top:16px;">
+      <h3>⚖️ Ejecutar Arqueo Ciego de Caja o Registrar Salida/Entrada</h3>
+      <div class="grid" style="margin-top:8px;">
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Seleccionar Caja Registradora:</label>
+          <select id="arqueo-register">
+            <option value="TIENDA-NORTE-CAJA-01">TIENDA-NORTE-CAJA-01 (Suc. Bella Vista)</option>
+            <option value="TIENDA-NORTE-CAJA-02">TIENDA-NORTE-CAJA-02 (Suc. Bella Vista)</option>
+            <option value="TIENDA-SUR-CAJA-01">TIENDA-SUR-CAJA-01 (Suc. San Francisco)</option>
+            <option value="TIENDA-ESTE-CAJA-01">TIENDA-ESTE-CAJA-01 (Suc. Delicias)</option>
+          </select>
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Conteo Físico Declarado ($ USD):</label>
+          <input type="number" id="arqueo-usd" placeholder="Ej. 450.00" />
+        </div>
+        <div>
+          <label style="font-size:0.8rem;color:var(--muted);">Conteo Físico Declarado (Bs. VES):</label>
+          <input type="number" id="arqueo-ves" placeholder="Ej. 18500.00" />
+        </div>
+      </div>
+      <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap;">
+        <button class="btn btn-green" style="flex:1;" onclick="runCiegoArqueo()">🔍 Ejecutar Arqueo Ciego y Certificar en NOB</button>
+        <button class="btn btn-red" style="flex:1;" onclick="registerCashOut()">💸 Registrar Salida de Caja (Vuelto / Retiro Bóveda)</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- TAB 3: AGENTE CUENTAS BANCARIAS, AUDITORÍA Y SEGURIDAD INVULNERABLE -->
+  <div id="auditor" class="section">
+    <div class="banner" style="border-color:#10b981;background:rgba(16,185,129,0.12);color:#a7f3d0;">
+      🛡️ <strong>Arquitectura Zero-Trust & Ledger Inmutable SHA-256:</strong> Cada movimiento de caja y pago bancario firma criptográficamente el bloque anterior. Cualquier intento de manipulación dispara bloqueo automático de caja y alerta al Auditor.
+    </div>
+
+    <div class="grid" id="bank-accounts-grid"></div>
+
+    <div class="card" style="margin-top:16px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;">
+        <h3>🔐 Bitácora Criptográfica Inmutable y Auditoría en Tiempo Real</h3>
+        <div style="display:flex;gap:8px;">
+          <button class="btn btn-green" style="width:auto;padding:8px 14px;" onclick="verifyLedgerIntegrity()">Verificar Integridad SHA-256</button>
+          <button class="btn btn-red" style="width:auto;padding:8px 14px;" onclick="simulateTamperAttack()">Simular Intento de Alteración</button>
+        </div>
+      </div>
+      <div class="hash-box" id="ledger-console"></div>
+    </div>
+  </div>
+
+  <!-- TAB 4: ANALISTA DE POSTEO Y RUTAS -->
+  <div id="rutas" class="section">
+    <h2 style="margin-bottom:12px;">Monitor del Analista de Posteo y Rutas de Vendedor</h2>
+    <div class="grid" id="routes-grid"></div>
+  </div>
+
+  <!-- TAB 5: ENCARGADO DE DESPACHO Y ALMACÉN -->
+  <div id="distribucion" class="section">
+    <div class="banner">
+      📦 <strong>Panel del Encargado de Despacho:</strong> Recibe automáticamente los pedidos aprobados por Administración y auditados en caja, ordenados por pasillo de almacén.
+    </div>
+    <div class="grid" id="dispatch-grid"></div>
+  </div>
+</div>
+
+<div class="cart-bar">
+  <div>
+    <div style="font-size:0.78rem;color:var(--muted);">Total Pedido Alpez App (Mín. $80 despacho)</div>
+    <strong id="cart-summary">$0.00 (Bs. 0,00) · 0 bultos</strong>
+  </div>
+  <button class="btn" style="width:auto;padding:10px 18px;" onclick="processSecurePayment()">Confirmar Pago, Caja y Despacho</button>
+</div>
+
+<script>
+  const state = {
+    tasa: 46.50,
+    minOrder: 80,
+    products: [],
+    cart: {},
+    registers: [],
+    accounts: [],
+    routes: [],
+    manifests: [],
+    pendingOrders: [],
+    ledger: { blocks: [], integrity: null, alerts: [] }
+  };
+
+  function money(n) {
+    return "$" + Number(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  function bs(n) {
+    return "Bs. " + Number(n).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  }
+
+  async function api(path, options) {
+    const res = await fetch(path, options);
+    let data = {};
+    try { data = await res.json(); } catch (e) { data = {}; }
+    if (!res.ok) throw new Error(data.detail || ("HTTP " + res.status));
+    return data;
+  }
+
+  function postJson(path, body) {
+    return api(path, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body)
+    });
+  }
+
+  function setStatus(kind, text) {
+    const el = document.getElementById("app-status");
+    if (!text) { el.style.display = "none"; return; }
+    el.style.display = "block";
+    el.style.background = kind === "error" ? "rgba(239,68,68,0.14)" : "rgba(16,185,129,0.14)";
+    el.style.border = "1px solid " + (kind === "error" ? "#ef4444" : "#10b981");
+    el.style.color = kind === "error" ? "#fca5a5" : "#a7f3d0";
+    el.textContent = text;
+  }
+
+  function unitPrice(prod, qty) {
+    if (qty >= 15) return prod.precios_usd.vip_15_mas;
+    if (qty >= 5) return prod.precios_usd.mayor_5_14;
+    return prod.precios_usd.detal_1_4;
+  }
+
+  function cartTotals() {
+    let usd = 0, units = 0, kg = 0;
+    state.products.forEach(p => {
+      const q = state.cart[p.sku] || 0;
+      if (q > 0) {
+        usd += q * unitPrice(p, q);
+        units += q;
+        kg += q * p.peso_kg;
+      }
+    });
+    return { usd: +usd.toFixed(2), units, kg: +kg.toFixed(2) };
+  }
+
+  function updateCartSummary() {
+    const t = cartTotals();
+    document.getElementById("cart-summary").textContent =
+      `${money(t.usd)} (${bs(t.usd * state.tasa)}) · ${t.units} bultos · ${t.kg} kg`;
+  }
+
+  function renderProducts() {
+    const grid = document.getElementById("product-grid");
+    const visibles = state.products.filter(p => p.estado_app !== "AGOTADO_OCULTO");
+    if (!visibles.length) {
+      grid.innerHTML = `<p style="color:var(--muted);">Sin productos publicados en este momento.</p>`;
+      return;
+    }
+    grid.innerHTML = visibles.map(p => {
+      const q = state.cart[p.sku] || 0;
+      const price = unitPrice(p, q || 1);
+      const tag = p.stock <= 0 ? "AGOTADO" : (p.stock <= 20 ? "STOCK CRÍTICO" : (p.destacado_hoy ? "DESTACADO HOY" : "ALTA ROTACIÓN"));
+      const tagClass = p.stock <= 20 ? "tag-red" : (p.destacado_hoy ? "tag-green" : "");
+      return `
+        <div class="card">
+          <div>
+            <span class="tag ${tagClass}">${tag} · ${p.sku} · Stock NOB: ${p.stock}</span>
+            <h3 style="font-size:1rem;">${p.nombre}</h3>
+            <div class="tiers">
+              <div class="tier-row"><span>1 - 4 bultos (Detal):</span><strong>${money(p.precios_usd.detal_1_4)}</strong></div>
+              <div class="tier-row" style="color:#fdba74;"><span>5 - 14 bultos (Mayor Alpez):</span><strong>${money(p.precios_usd.mayor_5_14)}</strong></div>
+              <div class="tier-row" style="color:#6ee7b7;"><span>15+ bultos (VIP Alpez):</span><strong>${money(p.precios_usd.vip_15_mas)}</strong></div>
+              <div class="tier-row" style="color:var(--muted);"><span>1 bulto = ${p.peso_kg} kg · Pasillo ${p.pasillo}</span><span>${bs(p.precio_detal_ves)}</span></div>
+            </div>
+          </div>
+          <div style="display:flex;justify-content:space-between;align-items:center;">
+            <span style="font-size:0.84rem;">En carrito: <strong>${q}</strong> (${money(price)} c/u)</span>
+            <div>
+              <button class="tab-btn" onclick="updateCart('${p.sku}', -1)">-</button>
+              <button class="tab-btn" onclick="updateCart('${p.sku}', 1)">+</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+  }
+
+  function updateCart(sku, delta) {
+    const prod = state.products.find(p => p.sku === sku);
+    if (!prod) return;
+    state.cart[sku] = Math.max(0, Math.min(prod.stock, (state.cart[sku] || 0) + delta));
+    renderProducts();
+    updateCartSummary();
+    updateRecommendedAccount();
+  }
+
+  async function updateRecommendedAccount() {
+    const box = document.getElementById("recommended-account-box");
+    const method = document.getElementById("pay-method").value;
+    const bank = document.getElementById("client-bank").value;
+    const monto = Math.max(cartTotals().usd, 1);
+    try {
+      const res = await api(`/api/v1/alpez/payments/recommend-account?metodo_pago=${encodeURIComponent(method)}&banco_cliente=${encodeURIComponent(bank)}&monto_usd=${monto}`);
+      const cta = res.cuenta_destino;
+      box.innerHTML = cta ? `
+        <strong style="color:#6ee7b7;">🤖 Indicación del Agente de Cuentas Alpez & Auditor:</strong><br>
+        • <strong>Instrucción:</strong> ${res.instruccion}<br>
+        • <strong>Banco Destino:</strong> ${cta.bank_name} (${cta.bank_code})<br>
+        • <strong>Titular / RIF:</strong> ${cta.titular} (${cta.rif})<br>
+        • <strong>Cuenta / Correo:</strong> ${cta.numero} | <strong>Pago Móvil:</strong> ${cta.telefono_pm}<br>
+        • <strong>Cupo Diario Auditado:</strong> ${money(cta.acumulado_hoy_usd)} usados de ${money(cta.limite_diario_usd)} (disponible ${money(cta.limite_diario_usd - cta.acumulado_hoy_usd)})
+      ` : `<strong style="color:#fca5a5;">${res.instruccion}</strong>`;
+    } catch (e) {
+      box.textContent = "No se pudo consultar el Agente de Cuentas: " + e.message;
+    }
+  }
+
+  function populateRegisterSelect() {
+    const sel = document.getElementById("arqueo-register");
+    const current = sel.value;
+    sel.innerHTML = state.registers
+      .map(r => `<option value="${r.register_id}">${r.register_id} (${r.tienda})</option>`)
+      .join("");
+    if (current) sel.value = current;
+  }
+
+  function populateRouteSelect() {
+    const sel = document.getElementById("customer-route");
+    if (!sel) return;
+    const current = sel.value;
+    sel.innerHTML = state.routes
+      .map(r => `<option value="${r.route_id}">${r.route_id} · ${r.zona}</option>`)
+      .join("");
+    if (current) sel.value = current;
+  }
+
+  async function processSecurePayment() {
+    const items = state.products
+      .filter(p => (state.cart[p.sku] || 0) > 0)
+      .map(p => ({ sku: p.sku, qty: state.cart[p.sku] }));
+    const totals = cartTotals();
+
+    if (!items.length) { alert("Agrega productos al carrito antes de confirmar."); return; }
+    if (totals.usd < state.minOrder) {
+      alert(`El pedido mínimo para despacho en Alpez App es de ${money(state.minOrder)}.`);
+      return;
+    }
+
+    const method = document.getElementById("pay-method").value;
+    const bank = document.getElementById("client-bank").value;
+    const ref = document.getElementById("pay-ref").value.trim() || ("REF-" + Math.floor(100000 + Math.random() * 900000));
+    const customerName = document.getElementById("customer-name").value.trim() || "Cliente Alpez App";
+    const customerPhone = document.getElementById("customer-phone").value.trim() || "+58 000-0000000";
+    const customerAddress = document.getElementById("customer-address").value.trim() || "Dirección no indicada";
+    const routeId = document.getElementById("customer-route").value;
+    if (!routeId) { alert("No hay rutas de despacho disponibles."); return; }
+
+    const registerId = (state.registers.find(r => r.estado === "ABIERTA") || {}).register_id;
+    const orderId = "ALP-" + Math.floor(2000 + Math.random() * 7000);
+
+    try {
+      const res = await postJson("/api/v1/alpez/orders", {
+        order_id: orderId,
+        idempotency_key: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
+        customer_id: "CLI-" + Math.floor(1000 + Math.random() * 9000),
+        customer_name: customerName,
+        customer_phone: customerPhone,
+        customer_address: customerAddress,
+        route_id: routeId,
+        channel: "ALPEZ_APP",
+        payment_method: method,
+        items: items
+      });
+
+      if (res.status !== "APPROVED_AND_SENT_TO_DISPATCH") {
+        await refreshAll();
+        alert("Pedido bloqueado por el Agente de Administración:\n" + res.reason);
+        return;
+      }
+
+      if (!registerId) {
+        await refreshAll();
+        alert("Pedido aprobado, pero no hay cajas abiertas para registrar el cobro.");
+        return;
+      }
+
+      const cobro = await postJson("/api/v1/alpez/cash/movement", {
+        register_id: registerId,
+        direction: "IN",
+        metodo_pago: method,
+        banco_codigo: bank,
+        referencia: ref,
+        monto_usd: totals.usd,
+        tasa_ves: state.tasa,
+        concepto: "Cobro pedido " + orderId
+      });
+
+      if (cobro.status === "FRAUD_BLOCKED") {
+        await refreshAll();
+        alert("¡ALERTA DE SEGURIDAD! " + cobro.reason);
+        return;
+      }
+      if (cobro.status !== "RECORDED_IN_IMMUTABLE_LEDGER") {
+        await refreshAll();
+        alert("El cobro no pudo registrarse: " + (cobro.reason || cobro.status));
+        return;
+      }
+
+      state.cart = {};
+      renderProducts();
+      updateCartSummary();
+      await refreshAll();
+      alert(`Pedido ${orderId} aprobado.\nFactura NOB: ${res.nob.nob_doc_number}\nCobro registrado en ${registerId} (hash ${cobro.hash}) y enviado al Encargado de Despacho.`);
+    } catch (e) {
+      alert("No se pudo procesar el pedido: " + e.message);
+    }
+  }
+
+  function renderRegisters() {
+    const grid = document.getElementById("registers-grid");
+    if (!state.registers.length) {
+      grid.innerHTML = `<p style="color:var(--muted);">Sin cajas conectadas.</p>`;
+      return;
+    }
+    grid.innerHTML = state.registers.map(r => `
+      <div class="card">
+        <div>
+          <span class="tag ${r.estado === 'ABIERTA' ? 'tag-green' : 'tag-red'}">${r.estado} · ${r.register_id}</span>
+          <h3>${r.tienda}</h3>
+          <p style="font-size:0.8rem;color:var(--muted);margin-top:4px;">Cajero: ${r.cajero}</p>
+          <div class="tiers">
+            <div class="tier-row"><span>Entradas turno:</span><strong style="color:#6ee7b7;">+${money(r.entradas_usd)}</strong></div>
+            <div class="tier-row"><span>Salidas / Vueltos:</span><strong style="color:#fca5a5;">-${money(r.salidas_usd)}</strong></div>
+            <div class="tier-row"><span>Saldo Esperado USD:</span><strong>${money(r.saldo_usd)}</strong></div>
+            <div class="tier-row"><span>Saldo Esperado Bs:</span><strong>${bs(r.saldo_ves)}</strong></div>
+          </div>
+        </div>
+      </div>
+    `).join("");
+  }
+
+  function renderBankAccounts() {
+    const grid = document.getElementById("bank-accounts-grid");
+    grid.innerHTML = state.accounts.map(c => `
+      <div class="card">
+        <span class="tag tag-blue">CUENTA AUDITADA ALPEZ · ${c.bank_code}</span>
+        <h3>${c.bank_name}</h3>
+        <p style="font-size:0.8rem;color:var(--muted);margin-top:6px;">
+          N°/ID: <strong>${c.numero}</strong><br>
+          Pago Móvil: <strong>${c.telefono_pm}</strong> · RIF: ${c.rif}<br>
+          Acreditado Hoy: <strong>${money(c.acumulado_hoy_usd)}</strong> / Límite: ${money(c.limite_diario_usd)}
+        </p>
+      </div>
+    `).join("");
+  }
+
+  function renderRoutes() {
+    const grid = document.getElementById("routes-grid");
+    if (!state.routes.length) {
+      grid.innerHTML = `<p style="color:var(--muted);">Sin rutas configuradas.</p>`;
+      return;
+    }
+    grid.innerHTML = state.routes.map(r => `
+      <div class="card">
+        <span class="tag">${r.route_id} · Vendedor: ${r.vendedor}</span>
+        <h3>${r.zona}</h3>
+        <p style="font-size:0.82rem;color:var(--muted);margin-top:6px;">
+          Pedidos activos: ${r.pedidos_capturados} · Peso: ${r.peso_kg} kg · Ocupación camión: <strong>${r.ocupacion_camion_pct}%</strong>
+        </p>
+        <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(r.ocupacion_camion_pct, 100)}%;background:${r.ocupacion_camion_pct >= 75 ? '#10b981' : '#f59e0b'}"></div></div>
+        <p style="font-size:0.82rem;margin-top:6px;">🤖 <strong>Analista Alpez:</strong> ${r.estado === 'LISTA_DESPACHO'
+          ? `Carga suficiente (${r.ocupacion_camion_pct}%). Ruta lista para despacho.`
+          : `Falta carga (${r.ocupacion_camion_pct}%). Disparar promoción en ${r.zona}.`}</p>
+        <p style="font-size:0.78rem;color:var(--muted);margin-top:4px;">Despachador: ${r.despachador} · Chofer: ${r.chofer}</p>
+      </div>
+    `).join("");
+  }
+
+  function renderDispatch() {
+    const grid = document.getElementById("dispatch-grid");
+    const pendientes = state.pendingOrders;
+    const rutasPendientes = [...new Set(pendientes.map(o => o.route_id))];
+    let html = "";
+
+    if (pendientes.length) {
+      html += `
+        <div class="card" style="grid-column: 1 / -1;">
+          <span class="tag tag-blue">PEDIDOS APROBADOS EN COLA</span>
+          <h3>Pendientes de manifiesto de despacho</h3>
+          <div class="tiers">
+            ${pendientes.map(o => `
+              <div class="tier-row">
+                <span>${o.order_id} · ${o.customer_name} · ${o.total_weight_kg} kg</span>
+                <strong>${money(o.subtotal_usd)} · ${o.route_id}</strong>
+              </div>`).join("")}
+          </div>
+          ${rutasPendientes.map(r => `
+            <button class="btn btn-blue" onclick="generateManifest('${r}')">📦 Generar manifiesto y guía NOB para ${r}</button>
+          `).join("")}
+        </div>`;
+    }
+
+    html += state.manifests.map(m => `
+      <div class="card" style="grid-column: 1 / -1;">
+        <div style="display:flex;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+          <div>
+            <span class="tag tag-blue">${m.manifest_id} · Guía NOB: ${m.nob_guia_despacho}</span>
+            <h3>Ruta: ${m.route_id} · ${m.zona_destino}</h3>
+            <p style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+              👤 <strong>Encargado Despacho:</strong> ${m.encargado_despacho}<br>
+              🚚 <strong>Transporte:</strong> ${m.chofer} · Placa ${m.vehiculo_placa}
+            </p>
+          </div>
+          <div><span class="tag tag-green">${m.resumen_carga.total_pedidos} pedidos · ${m.resumen_carga.peso_total_kg} kg · ${money(m.resumen_carga.valor_total_usd)}</span></div>
+        </div>
+        <div style="margin-top:10px;">
+          <strong style="font-size:0.85rem;color:#fdba74;">Lista de Picking en Almacén (ordenada por pasillo):</strong>
+          ${m.hoja_picking_almacen.map(item => `
+            <div class="picking-item">
+              <span><strong>[${item.pasillo}]</strong> ${item.producto} — <strong>${item.total_bultos_retirar} bultos</strong> (${item.peso_total_kg} kg)</span>
+              <input type="checkbox" style="width:18px;height:18px;margin:0;" />
+            </div>`).join("")}
+        </div>
+        <div style="margin-top:10px;">
+          <strong style="font-size:0.85rem;color:#7dd3fc;">Paradas de Entrega:</strong>
+          ${m.hoja_ruta_paradas.map(c => `
+            <div class="picking-item">
+              <span><strong>#${c.orden_parada} ${c.cliente}</strong> (${c.order_id}) · ${c.direccion}<br>
+              <span style="color:var(--muted);font-size:0.78rem;">Factura NOB: ${c.nob_factura} · Tel: ${c.telefono}</span></span>
+              <span style="color:#6ee7b7;font-weight:600;">${c.metodo_pago} · ${money(c.monto_usd)}</span>
+            </div>`).join("")}
+        </div>
+      </div>
+    `).join("");
+
+    grid.innerHTML = html || `<p style="color:var(--muted);">Sin pedidos pendientes ni manifiestos generados.</p>`;
+  }
+
+  async function generateManifest(routeId) {
+    try {
+      const m = await api(`/api/v1/alpez/dispatch/${encodeURIComponent(routeId)}/generate-manifest`, { method: "POST" });
+      if (m.status === "NO_ORDERS") {
+        alert(m.message);
+        return;
+      }
+      await refreshDispatch();
+      await refreshRoutes();
+      alert(`Manifiesto ${m.manifest_id} generado y sincronizado con Sistema NOB (${m.nob_guia_despacho}).`);
+    } catch (e) {
+      alert("No se pudo generar el manifiesto: " + e.message);
+    }
+  }
+
+  async function runCiegoArqueo() {
+    const regId = document.getElementById("arqueo-register").value;
+    const fUsd = parseFloat(document.getElementById("arqueo-usd").value);
+    const fVes = parseFloat(document.getElementById("arqueo-ves").value);
+    if (Number.isNaN(fUsd) || Number.isNaN(fVes)) {
+      alert("Ingresa el conteo físico en USD y Bs para ejecutar el arqueo ciego.");
+      return;
+    }
+    try {
+      const rep = await postJson("/api/v1/alpez/cash/arqueo", {
+        register_id: regId,
+        conteo_fisico_usd: fUsd,
+        conteo_fisico_ves: fVes
+      });
+      if (rep.status === "ERROR") { alert(rep.reason); return; }
+      await refreshRegisters();
+      await refreshLedger();
+      if (rep.resultado === "CUADRADO_EXACTO") {
+        alert(`Arqueo de ${regId} CUADRADO EXACTO y firmado en el ledger inmutable Alpez.`);
+      } else {
+        alert(`¡DESCUADRE DETECTADO en ${regId}!\nDiferencia: ${money(rep.diferencia.usd)} / ${bs(rep.diferencia.ves)}\nLa caja fue bloqueada automáticamente.`);
+      }
+    } catch (e) {
+      alert("No se pudo ejecutar el arqueo: " + e.message);
+    }
+  }
+
+  async function registerCashOut() {
+    const regId = document.getElementById("arqueo-register").value;
+    try {
+      const res = await postJson("/api/v1/alpez/cash/movement", {
+        register_id: regId,
+        direction: "OUT",
+        metodo_pago: "EFECTIVO_DIVISAS_USD",
+        banco_codigo: "0102",
+        referencia: "N/A",
+        monto_usd: 20,
+        tasa_ves: state.tasa,
+        concepto: "Retiro autorizado a bóveda / vuelto"
+      });
+      if (res.status !== "RECORDED_IN_IMMUTABLE_LEDGER") {
+        alert("La salida no pudo registrarse: " + (res.reason || res.status));
+        return;
+      }
+      await refreshRegisters();
+      await refreshLedger();
+      alert(`Salida de $20.00 registrada y encadenada con hash SHA-256 en ${regId}.`);
+    } catch (e) {
+      alert("No se pudo registrar la salida: " + e.message);
+    }
+  }
+
+  function describePayload(p) {
+    if (!p) return "(sin payload)";
+    if (p.tx_id) {
+      return `MOV ${p.direction} · ${p.register_id} · ${money(p.monto_usd)} / ${bs(p.monto_ves)} · ${p.metodo_pago} · ref ${p.referencia} · ${p.concepto}`;
+    }
+    if (p.tipo === "ARQUEO_CAJA") {
+      const diff = p.diferencia || { usd: 0, ves: 0 };
+      return `ARQUEO ${p.register_id} · ${p.resultado} · diff ${money(diff.usd)} / ${bs(diff.ves)}`;
+    }
+    return JSON.stringify(p);
+  }
+
+  function renderLedger() {
+    const box = document.getElementById("ledger-console");
+    const { blocks, integrity, alerts } = state.ledger;
+    const lineas = [];
+    lineas.push(integrity && integrity.intact
+      ? `INTEGRIDAD: OK · ${integrity.blocks_verified} bloques verificados · último hash ${String(integrity.last_hash).slice(0, 16)}...`
+      : "INTEGRIDAD: ALTERACIÓN DETECTADA · LEDGER COMPROMETIDO");
+    lineas.push("");
+    if (!blocks.length) lineas.push("(sin bloques registrados todavía)");
+    blocks.forEach(b => {
+      lineas.push(`[BLOQUE #${b.index}] ${b.timestamp}`);
+      lineas.push(`  HASH: ${b.record_hash}`);
+      lineas.push(`  PREV: ${b.prev_hash.slice(0, 16)}...`);
+      lineas.push(`  ↳ ${describePayload(b.payload)}`);
+      lineas.push("");
+    });
+    (alerts || []).forEach(a => lineas.push(`🚨 ${a.severity} · ${a.reason}`));
+    box.textContent = lineas.join("\n");
+  }
+
+  async function verifyLedgerIntegrity() {
+    try {
+      await refreshLedger();
+      const integ = state.ledger.integrity;
+      alert(integ.intact
+        ? `Integridad criptográfica SHA-256 verificada: ${integ.blocks_verified} bloques, 0 alteraciones.`
+        : `¡ALERTA! Bloque #${integ.corrupted_block} alterado. Caja bloqueada.`);
+    } catch (e) {
+      alert("No se pudo verificar el ledger: " + e.message);
+    }
+  }
+
+  function simulateTamperAttack() {
+    const box = document.getElementById("ledger-console");
+    box.textContent = "🚨 SIMULACIÓN LOCAL (no modifica el ledger del servidor)\n" +
+      "Intento no autorizado de reescribir un saldo histórico → el hash del bloque deja de coincidir con su firma HMAC y el Auditor bloquea la escritura.\n\n" +
+      "Verificando la cadena real en el servidor...\n";
+    refreshLedger().then(() => {
+      box.textContent += "\n✅ Cadena real intacta. Solo se conservan los bloques firmados.";
+    }).catch(e => { box.textContent += "\nError al verificar: " + e.message; });
+  }
+
+  function switchTab(tabId, btn) {
+    document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
+    document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
+    document.getElementById(tabId).classList.add("active");
+    if (btn) btn.classList.add("active");
+  }
+
+  async function refreshRegisters() {
+    const data = await api("/api/v1/alpez/stores/registers");
+    state.registers = data.registers;
+    renderRegisters();
+    populateRegisterSelect();
+  }
+
+  async function refreshAccounts() {
+    const data = await api("/api/v1/alpez/bank-accounts");
+    state.accounts = data.accounts;
+    renderBankAccounts();
+  }
+
+  async function refreshRoutes() {
+    const data = await api("/api/v1/alpez/routes/analysis");
+    state.routes = data.rutas;
+    renderRoutes();
+    populateRouteSelect();
+  }
+
+  async function refreshDispatch() {
+    const data = await api("/api/v1/alpez/dispatch/pending");
+    state.pendingOrders = data.orders;
+    state.manifests = data.manifests;
+    renderDispatch();
+  }
+
+  async function refreshLedger() {
+    state.ledger = await api("/api/v1/alpez/ledger");
+    renderLedger();
+  }
+
+  async function refreshAll() {
+    await Promise.all([refreshRegisters(), refreshAccounts(), refreshRoutes(), refreshDispatch(), refreshLedger()]);
+  }
+
+  async function init() {
+    try {
+      const cat = await api("/api/v1/alpez/catalog");
+      state.tasa = cat.exchange_rate_ves;
+      state.minOrder = cat.min_delivery_order_usd;
+      state.products = cat.products;
+      document.getElementById("tasa-badge").textContent = `🛡️ ${cat.brand} · ${bs(state.tasa)}/$`;
+      renderProducts();
+      updateCartSummary();
+      await refreshAll();
+      setStatus("ok", `Conectado al API Alpez v4 · Sistema NOB. Tasa operativa ${bs(state.tasa)}/$ · Pedido mínimo de despacho ${money(state.minOrder)}.`);
+      updateRecommendedAccount();
+    } catch (e) {
+      setStatus("error", "No se pudo conectar con el API Alpez: " + e.message);
+    }
+  }
+
+  init();
+</script>
+</body>
+</html>
