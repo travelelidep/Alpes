@@ -1,0 +1,558 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#E4572E">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Alpez Market · Compra sin salir de casa</title>
+<link rel="manifest" href="/manifest-tienda.json">
+<link rel="apple-touch-icon" href="/icon-192.png">
+<style>
+  :root{
+    --brand:#E4572E; --brand-dark:#C2431F; --ink:#1B1B1F; --muted:#6B6B76;
+    --bg:#FFF7F0; --card:#FFFFFF; --line:#EFE3D8; --ok:#17795E; --warn:#B4690E;
+    --shadow:0 1px 2px rgba(27,27,31,.06), 0 8px 24px rgba(27,27,31,.07);
+    --radius:18px;
+  }
+  *{box-sizing:border-box; -webkit-tap-highlight-color:transparent}
+  body{
+    margin:0; background:var(--bg); color:var(--ink);
+    font-family:ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    padding-bottom:96px;
+  }
+  header{
+    position:sticky; top:0; z-index:20; background:linear-gradient(160deg,#E4572E,#F07B4B);
+    color:#fff; padding:14px 18px 12px; border-radius:0 0 26px 26px;
+  }
+  .env{max-width:760px; margin:0 auto}
+  .marca{display:flex; align-items:center; gap:10px}
+  .logo{
+    width:38px; height:38px; border-radius:12px; background:#fff; color:var(--brand);
+    display:grid; place-items:center; font-weight:800; font-size:20px; letter-spacing:-.5px;
+  }
+  .marca h1{margin:0; font-size:19px; letter-spacing:-.3px}
+  .marca p{margin:2px 0 0; font-size:11.5px; opacity:.9; letter-spacing:.4px; text-transform:uppercase}
+  .tasa{
+    margin-left:auto; background:rgba(255,255,255,.18); border:1px solid rgba(255,255,255,.35);
+    padding:6px 10px; border-radius:999px; font-size:11.5px; font-weight:600; white-space:nowrap;
+  }
+  .tabs{display:flex; gap:8px; margin-top:14px}
+  .tab{
+    flex:1; border:0; padding:9px 0; border-radius:12px; font-size:13.5px; font-weight:600;
+    background:rgba(255,255,255,.16); color:#fff; cursor:pointer;
+  }
+  .tab[aria-selected="true"]{background:#fff; color:var(--brand)}
+  main{padding:16px 16px 0; max-width:760px; margin:0 auto}
+  .aviso{
+    background:#FFF0E4; border:1px solid #FFD9C2; color:#8A3B14; border-radius:14px;
+    padding:10px 12px; font-size:12.5px; line-height:1.45; margin-bottom:12px;
+  }
+  .buscador{position:relative; margin-bottom:14px}
+  .buscador input{
+    width:100%; padding:13px 14px 13px 40px; border-radius:14px; border:1px solid var(--line);
+    background:var(--card); font-size:14.5px; color:var(--ink); box-shadow:var(--shadow);
+  }
+  .buscador span{position:absolute; left:14px; top:12px; font-size:16px; opacity:.5}
+  .grid{display:grid; grid-template-columns:repeat(auto-fill,minmax(158px,1fr)); gap:12px}
+  .prod{
+    background:var(--card); border:1px solid var(--line); border-radius:var(--radius);
+    padding:12px; box-shadow:var(--shadow); display:flex; flex-direction:column; gap:8px;
+  }
+  .prod .icono{
+    height:84px; border-radius:12px; display:grid; place-items:center;
+    font-size:24px; font-weight:800; letter-spacing:-1px; color:#fff;
+    text-shadow:0 1px 2px rgba(0,0,0,.18);
+  }
+  .prod h3{margin:0; font-size:13.5px; line-height:1.3; letter-spacing:-.1px}
+  .prod .um{font-size:11.5px; color:var(--muted)}
+  .precio{font-size:20px; font-weight:800; letter-spacing:-.5px}
+  .precio small{font-size:11.5px; font-weight:600; color:var(--muted)}
+  .agotado{font-size:11.5px; color:var(--warn); font-weight:700}
+  .stepper{display:flex; align-items:center; justify-content:space-between; gap:6px; margin-top:auto}
+  .stepper button{
+    width:36px; height:36px; border-radius:11px; border:1px solid var(--line);
+    background:#fff; font-size:18px; font-weight:700; color:var(--brand); cursor:pointer;
+  }
+  .stepper button:disabled{color:#C9C3BD; cursor:not-allowed}
+  .stepper .qty{font-size:14px; font-weight:700; min-width:20px; text-align:center}
+  .barra{
+    position:fixed; left:0; right:0; bottom:0; z-index:30;
+    background:rgba(255,255,255,.94); backdrop-filter:blur(10px); border-top:1px solid var(--line);
+    padding:10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+  .barra .fila{display:flex; align-items:center; gap:12px; max-width:760px; margin:0 auto}
+  .barra .tot{font-size:20px; font-weight:800; letter-spacing:-.5px}
+  .barra .sub{font-size:11.5px; color:var(--muted)}
+  .btn{
+    border:0; border-radius:14px; padding:14px 18px; font-size:14.5px; font-weight:700;
+    background:var(--brand); color:#fff; cursor:pointer; width:100%;
+  }
+  .btn:disabled{background:#D9D2CB; color:#8C857E; cursor:not-allowed}
+  .btn.sec{background:#fff; color:var(--brand); border:1px solid var(--brand)}
+  .progreso{height:5px; background:#F0E3D7; border-radius:99px; overflow:hidden; margin-top:6px}
+  .progreso i{display:block; height:100%; background:var(--brand); width:0; transition:width .25s}
+  .hoja{
+    position:fixed; inset:0; z-index:40; background:rgba(27,27,31,.45);
+    display:none; align-items:flex-end; padding:0;
+  }
+  .hoja.abierta{display:flex}
+  .hoja .caja{
+    background:var(--bg); width:100%; max-height:92vh; overflow-y:auto;
+    border-radius:24px 24px 0 0; padding:18px 18px calc(20px + env(safe-area-inset-bottom));
+    animation:subir .22s ease-out;
+  }
+  @keyframes subir{from{transform:translateY(24px); opacity:.6} to{transform:translateY(0); opacity:1}}
+  .hoja h2{margin:0 0 4px; font-size:17px; letter-spacing:-.2px}
+  .hoja .nota{font-size:12.5px; color:var(--muted); margin:0 0 14px}
+  label{display:block; font-size:12px; font-weight:700; color:var(--muted); margin:10px 0 5px; text-transform:uppercase; letter-spacing:.4px}
+  input,select,textarea{
+    width:100%; padding:12px 13px; border-radius:12px; border:1px solid var(--line);
+    background:#fff; font-size:14.5px; color:var(--ink); font-family:inherit;
+  }
+  .dos{display:grid; grid-template-columns:1fr 1fr; gap:10px}
+  .resumen{background:#fff; border:1px solid var(--line); border-radius:14px; padding:12px; margin-top:14px; font-size:13px}
+  .resumen .lin{display:flex; justify-content:space-between; padding:4px 0; color:#3B3B42}
+  .resumen .lin.tot{border-top:1px dashed var(--line); margin-top:6px; padding-top:8px; font-weight:800; font-size:15px}
+  .alerta{background:#FDECEC; border:1px solid #F5C2C2; color:#8E2020; border-radius:12px; padding:10px 12px; font-size:13px; margin-top:12px; display:none}
+  .ok-card{background:#fff; border:1px solid var(--line); border-radius:20px; padding:22px; text-align:center; box-shadow:var(--shadow); margin-top:8px}
+  .ok-card .sello{width:56px; height:56px; border-radius:50%; background:#E4F5EE; color:var(--ok); display:grid; place-items:center; font-size:26px; margin:0 auto 12px}
+  .ok-card h2{margin:0 0 4px; font-size:19px}
+  .ok-card .num{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:15px; background:#F7F1EA; padding:8px 12px; border-radius:10px; display:inline-block; margin:10px 0}
+  .pasos{list-style:none; padding:0; margin:16px 0 0; text-align:left}
+  .pasos li{display:flex; gap:10px; align-items:center; padding:7px 0; font-size:13.5px; color:var(--muted)}
+  .pasos li.hecho{color:var(--ink); font-weight:600}
+  .pasos .punto{width:18px; height:18px; border-radius:50%; border:2px solid #D8CFC6; flex:0 0 auto}
+  .pasos li.hecho .punto{background:var(--ok); border-color:var(--ok)}
+  .vacio{color:var(--muted); font-size:13.5px; text-align:center; padding:28px 10px}
+  footer{text-align:center; font-size:11.5px; color:var(--muted); padding:22px 16px 8px}
+  a{color:var(--brand)}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="env">
+  <div class="marca">
+    <div class="logo">A</div>
+    <div>
+      <h1>Alpez Market</h1>
+      <p>de Alpez Distribuidora</p>
+    </div>
+    <div class="tasa" id="tasa">Bs. —</div>
+  </div>
+  <div class="tabs" role="tablist">
+    <button class="tab" role="tab" id="tab-tienda" aria-selected="true" onclick="verVista('tienda')">Comprar</button>
+    <button class="tab" role="tab" id="tab-pedido" aria-selected="false" onclick="verVista('pedido')">Mi pedido</button>
+  </div>
+  </div>
+</header>
+
+<main>
+  <section id="vista-tienda">
+    <div class="aviso" id="banner-referido" style="display:none;background:#EAF7F1;border-color:#BFE6D5;color:#12604A;"></div>
+    <div class="aviso" id="aviso-minimo">Cargando productos…</div>
+    <div class="buscador">
+      <span aria-hidden="true"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#8C857E" stroke-width="2.2"><circle cx="11" cy="11" r="7"/><path d="M16.5 16.5 21 21"/></svg></span>
+      <input id="buscar" type="search" placeholder="Buscar harina, arroz, aceite…" oninput="renderCatalogo()">
+    </div>
+    <div class="grid" id="catalogo"></div>
+  </section>
+
+  <section id="vista-pedido" style="display:none">
+    <div class="ok-card">
+      <h2>¿Dónde va tu pedido?</h2>
+      <p class="nota" style="margin:6px 0 0">Escribe tu número de pedido y el teléfono con el que compraste.</p>
+      <label>Número de pedido</label>
+      <input id="rastreo-orden" placeholder="WEB-A1B2C3">
+      <label>Teléfono</label>
+      <input id="rastreo-tel" inputmode="tel" placeholder="0414-1234567">
+      <div id="rastreo-error" class="alerta"></div>
+      <div style="height:12px"></div>
+      <button class="btn" onclick="rastrear()">Ver estado del pedido</button>
+    </div>
+    <div id="rastreo-resultado"></div>
+  </section>
+</main>
+
+<footer>
+  Precios en dólares, cobro en bolívares a la tasa del día.<br>
+  Alpez Distribuidora · Maracaibo, Venezuela
+</footer>
+
+<div class="barra">
+  <div class="fila">
+    <div>
+      <div class="tot" id="tot">$0,00</div>
+      <div class="sub" id="sub">0 productos</div>
+    </div>
+    <div style="flex:1"></div>
+    <button class="btn" id="btn-pagar" style="width:auto; padding:14px 22px" onclick="abrirCheckout()">Pagar</button>
+  </div>
+  <div class="progreso"><i id="barra-progreso"></i></div>
+</div>
+
+<div class="hoja" id="hoja-checkout" role="dialog" aria-modal="true">
+  <div class="caja">
+    <h2>Confirmar pedido</h2>
+    <p class="nota">Pago en bolívares o efectivo contra entrega. Verificamos la referencia antes de despachar.</p>
+
+    <label>Nombre y apellido</label>
+    <input id="c-nombre" autocomplete="name" placeholder="María Rodríguez">
+
+    <div class="dos">
+      <div>
+        <label>Teléfono / WhatsApp</label>
+        <input id="c-tel" inputmode="tel" autocomplete="tel" placeholder="0414-1234567">
+      </div>
+      <div>
+        <label>Zona de entrega</label>
+        <select id="c-zona"></select>
+      </div>
+    </div>
+
+    <label>Dirección de entrega</label>
+    <input id="c-dir" autocomplete="street-address" placeholder="Calle 72 con Av. Bella Vista, casa 14">
+
+    <div class="dos">
+      <div>
+        <label>Forma de pago</label>
+        <select id="c-metodo" onchange="cambiarMetodo()"></select>
+      </div>
+      <div>
+        <label>Banco emisor</label>
+        <select id="c-banco"></select>
+      </div>
+    </div>
+
+    <label>Número de referencia</label>
+    <input id="c-ref" placeholder="Ej. 88492015" inputmode="numeric">
+
+    <label>Nota para el despacho (opcional)</label>
+    <input id="c-nota" placeholder="Timbre roto, llamar al llegar">
+
+    <div class="resumen" id="c-resumen"></div>
+    <div class="alerta" id="c-error"></div>
+
+    <div style="height:14px"></div>
+    <button class="btn" id="c-confirmar" onclick="confirmarPedido()">Confirmar y enviar pedido</button>
+    <div style="height:8px"></div>
+    <button class="btn sec" onclick="cerrarCheckout()">Seguir comprando</button>
+    <div style="height:6px"></div>
+  </div>
+</div>
+
+<div class="hoja" id="hoja-exito">
+  <div class="caja">
+    <div class="ok-card">
+      <div class="sello">✓</div>
+      <h2>Pedido recibido</h2>
+      <p class="nota" id="exito-nota" style="margin:4px 0 0">Estamos verificando tu pago.</p>
+      <div class="num" id="exito-orden">WEB-000000</div>
+      <div class="resumen" id="exito-resumen"></div>
+      <div style="height:14px"></div>
+      <button class="btn" onclick="verEstadoDesdeExito()">Seguir mi pedido</button>
+      <div style="height:8px"></div>
+      <button class="btn sec" onclick="cerrarExito()">Volver a la tienda</button>
+    </div>
+  </div>
+</div>
+
+<script>
+const formatoUSD = (n) => '$' + Number(n).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2});
+const formatoVES = (n) => 'Bs. ' + Number(n).toLocaleString('es-VE', {minimumFractionDigits:2, maximumFractionDigits:2});
+
+const estado = {
+  tasa: 46.5,
+  minimo: 10,
+  productos: [],
+  zonas: [],
+  bancos: {},
+  carrito: JSON.parse(localStorage.getItem('alpez_carrito') || '{}'),
+  referido: null,
+  clave: crypto.randomUUID(),
+};
+
+function guardarCarrito(){
+  localStorage.setItem('alpez_carrito', JSON.stringify(estado.carrito));
+}
+
+async function cargarReferido(){
+  const parametros = new URLSearchParams(location.search);
+  const codigo = (parametros.get('ref') || localStorage.getItem('alpez_ref') || '').trim().toUpperCase();
+  if (!codigo) return;
+  const r = await fetch(`/api/v1/alpez/tienda/referido/${encodeURIComponent(codigo)}`);
+  const d = await r.json();
+  if (!d.valido){
+    localStorage.removeItem('alpez_ref');
+    return;
+  }
+  estado.referido = d;
+  localStorage.setItem('alpez_ref', d.codigo);
+  const banner = document.getElementById('banner-referido');
+  banner.innerHTML = `<strong>Tu pedido va con ${d.nombre}</strong> · ${d.rol}.`;
+  banner.style.display = 'block';
+  if (d.zona_sugerida){
+    document.getElementById('c-zona').value = d.zona_sugerida;
+  }
+}
+
+async function cargar(){
+  const r = await fetch('/api/v1/alpez/tienda/catalog');
+  const d = await r.json();
+  estado.tasa = d.exchange_rate_ves;
+  estado.minimo = d.min_order_usd;
+  estado.productos = d.products;
+  estado.zonas = d.zonas;
+  document.getElementById('tasa').textContent = 'Bs. ' + d.exchange_rate_ves.toFixed(2).replace('.', ',');
+
+  const zonas = document.getElementById('c-zona');
+  zonas.innerHTML = estado.zonas.map(z => `<option value="${z.id}">${z.label}</option>`).join('');
+
+  document.getElementById('c-metodo').innerHTML = d.metodos_pago
+    .map(m => `<option value="${m.code}">${m.label}</option>`).join('');
+  document.getElementById('c-banco').innerHTML = Object.entries(d.bancos)
+    .map(([k, v]) => `<option value="${k}">${k} · ${v}</option>`).join('');
+
+  renderCatalogo();
+  renderCarrito();
+  cambiarMetodo();
+  await cargarReferido();
+}
+
+const FICHAS = {
+  'HAR-PAN-1KG': {sigla:'HA', fondo:'linear-gradient(150deg,#F2B33D,#E08A1E)'},
+  'ACE-VEG-1L':  {sigla:'AC', fondo:'linear-gradient(150deg,#8CBF5A,#4E8C3A)'},
+  'ARR-BLA-1KG': {sigla:'AR', fondo:'linear-gradient(150deg,#C9B08A,#9A7B52)'},
+  'AZU-REF-1KG': {sigla:'AZ', fondo:'linear-gradient(150deg,#A98CD1,#7B5AA6)'},
+  'default':     {sigla:'AP', fondo:'linear-gradient(150deg,#E4572E,#C2431F)'},
+};
+const ficha = (sku) => FICHAS[sku] || FICHAS['default'];
+
+function renderCatalogo(){
+  const q = document.getElementById('buscar').value.trim().toLowerCase();
+  const cont = document.getElementById('catalogo');
+  const visibles = estado.productos.filter(p =>
+    !q || p.nombre.toLowerCase().includes(q) || p.sku.toLowerCase().includes(q) || p.barcode.toLowerCase().includes(q)
+  );
+
+  if (!visibles.length){
+    cont.innerHTML = `<div class="vacio">${q ? 'No tenemos ese producto todavía.' : 'Sin productos publicados.'}</div>`;
+    return;
+  }
+
+  cont.innerHTML = visibles.map(p => {
+    const enCarrito = estado.carrito[p.sku] || 0;
+    return `
+    <article class="prod">
+      <div class="icono" style="background:${ficha(p.sku).fondo}">${ficha(p.sku).sigla}</div>
+      <h3>${p.nombre}</h3>
+      <div class="um">${p.peso_unitario_kg >= 1 ? p.peso_unitario_kg + ' kg' : (p.peso_unitario_kg*1000).toFixed(0) + ' g'} · unidad</div>
+      <div class="precio">${formatoUSD(p.precio_usd)}</div>
+      <div class="stepper">
+        <button onclick="mover('${p.sku}', -1)" ${enCarrito ? '' : 'disabled'}>−</button>
+        <span class="qty">${enCarrito}</span>
+        <button onclick="mover('${p.sku}', 1)" ${enCarrito >= p.stock_unidades ? 'disabled' : ''}>+</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
+function mover(sku, delta){
+  const prod = estado.productos.find(p => p.sku === sku);
+  const actual = estado.carrito[sku] || 0;
+  const nuevo = Math.max(0, Math.min(prod.stock_unidades, actual + delta));
+  if (nuevo === 0) delete estado.carrito[sku];
+  else estado.carrito[sku] = nuevo;
+  guardarCarrito();
+  renderCatalogo();
+  renderCarrito();
+}
+
+function totales(){
+  let total = 0, unidades = 0;
+  for (const [sku, qty] of Object.entries(estado.carrito)){
+    const p = estado.productos.find(x => x.sku === sku);
+    if (!p) continue;
+    total += p.precio_usd * qty;
+    unidades += qty;
+  }
+  return {total: Math.round(total*100)/100, unidades};
+}
+
+function renderCarrito(){
+  const {total, unidades} = totales();
+  document.getElementById('tot').textContent = formatoUSD(total);
+  document.getElementById('sub').textContent = unidades === 0 ? '0 productos' : `${unidades} producto${unidades>1?'s':''} · ${formatoVES(total*estado.tasa)}`;
+
+  const aviso = document.getElementById('aviso-minimo');
+  if (unidades === 0){
+    aviso.textContent = `Compra mínima ${formatoUSD(estado.minimo)} · entrega el mismo día en Maracaibo.`;
+  } else if (total < estado.minimo){
+    aviso.textContent = `Te faltan ${formatoUSD(estado.minimo - total)} para llegar al mínimo de ${formatoUSD(estado.minimo)}.`;
+  } else {
+    aviso.textContent = `Listo para pedir · entrega el mismo día en Maracaibo.`;
+  }
+
+  const pct = Math.min(100, (total / estado.minimo) * 100);
+  document.getElementById('barra-progreso').style.width = pct + '%';
+  document.getElementById('btn-pagar').disabled = unidades === 0;
+}
+
+function cambiarMetodo(){
+  const metodo = document.getElementById('c-metodo').value;
+  const contraEntrega = metodo.startsWith('EFECTIVO');
+  document.getElementById('c-ref').disabled = contraEntrega;
+  document.getElementById('c-banco').disabled = contraEntrega;
+  document.getElementById('c-ref').placeholder = contraEntrega ? 'No aplica: pagas al recibir' : 'Ej. 88492015';
+}
+
+function abrirCheckout(){
+  const {total, unidades} = totales();
+  if (unidades === 0) return;
+  const lineas = Object.entries(estado.carrito).map(([sku, qty]) => {
+    const p = estado.productos.find(x => x.sku === sku);
+    return `<div class="lin"><span>${qty} × ${p.nombre}</span><span>${formatoUSD(p.precio_usd*qty)}</span></div>`;
+  }).join('');
+  document.getElementById('c-resumen').innerHTML = `
+    ${lineas}
+    <div class="lin tot"><span>Total</span><span>${formatoUSD(total)}</span></div>
+    <div class="lin"><span>En bolívares</span><span>${formatoVES(total*estado.tasa)}</span></div>`;
+  document.getElementById('c-error').style.display = 'none';
+  document.getElementById('hoja-checkout').classList.add('abierta');
+}
+
+function cerrarCheckout(){
+  document.getElementById('hoja-checkout').classList.remove('abierta');
+}
+
+async function confirmarPedido(){
+  const boton = document.getElementById('c-confirmar');
+  const error = document.getElementById('c-error');
+  error.style.display = 'none';
+  const {total} = totales();
+  if (total < estado.minimo){
+    error.textContent = `El mínimo es ${formatoUSD(estado.minimo)}. Te faltan ${formatoUSD(estado.minimo - total)}.`;
+    error.style.display = 'block';
+    return;
+  }
+
+  const cuerpo = {
+    customer_name: document.getElementById('c-nombre').value.trim(),
+    customer_phone: document.getElementById('c-tel').value.trim(),
+    customer_address: document.getElementById('c-dir').value.trim(),
+    zone: document.getElementById('c-zona').value,
+    payment_method: document.getElementById('c-metodo').value,
+    bank_code: document.getElementById('c-banco').value,
+    pay_ref: document.getElementById('c-ref').value.trim(),
+    note: document.getElementById('c-nota').value.trim(),
+    idempotency_key: estado.clave,
+    referral_code: estado.referido ? estado.referido.codigo : "",
+    items: Object.entries(estado.carrito).map(([sku, qty]) => ({sku, qty})),
+  };
+
+  boton.disabled = true;
+  boton.textContent = 'Enviando…';
+  try{
+    const r = await fetch('/api/v1/alpez/tienda/orders', {
+      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cuerpo)
+    });
+    const d = await r.json();
+    if (!r.ok){
+      const detalle = typeof d.detail === 'string' ? d.detail : 'No pudimos crear el pedido.';
+      error.textContent = detalle;
+      error.style.display = 'block';
+      return;
+    }
+    mostrarExito(d);
+  } catch(e){
+    error.textContent = 'Sin conexión. Revisa tu internet e intenta de nuevo.';
+    error.style.display = 'block';
+  } finally {
+    boton.disabled = false;
+    boton.textContent = 'Confirmar y enviar pedido';
+  }
+}
+
+function mostrarExito(d){
+  document.getElementById('exito-orden').textContent = d.order_id;
+  document.getElementById('exito-nota').textContent = d.mensaje || 'Estamos verificando tu pago.';
+  document.getElementById('exito-resumen').innerHTML = `
+    ${estado.referido ? `<div class="lin"><span>Atendido por</span><span>${estado.referido.nombre}</span></div>` : ''}
+    <div class="lin"><span>Total</span><span>${formatoUSD(d.total_usd)}</span></div>
+    <div class="lin"><span>En bolívares</span><span>${formatoVES(d.total_ves)}</span></div>
+    <div class="lin"><span>Zona</span><span>${d.zona || ''}</span></div>
+    <div class="lin"><span>Factura</span><span>${d.nob_factura || ''}</span></div>`;
+  document.getElementById('rastreo-orden').value = d.order_id;
+  document.getElementById('rastreo-tel').value = document.getElementById('c-tel').value.trim();
+  cerrarCheckout();
+  document.getElementById('hoja-exito').classList.add('abierta');
+  estado.carrito = {};
+  estado.clave = crypto.randomUUID();
+  guardarCarrito();
+  renderCatalogo();
+  renderCarrito();
+  cargar();
+}
+
+function cerrarExito(){
+  document.getElementById('hoja-exito').classList.remove('abierta');
+}
+
+function verEstadoDesdeExito(){
+  cerrarExito();
+  verVista('pedido');
+  rastrear();
+}
+
+function verVista(nombre){
+  document.getElementById('vista-tienda').style.display = nombre === 'tienda' ? 'block' : 'none';
+  document.getElementById('vista-pedido').style.display = nombre === 'pedido' ? 'block' : 'none';
+  document.getElementById('tab-tienda').setAttribute('aria-selected', nombre === 'tienda');
+  document.getElementById('tab-pedido').setAttribute('aria-selected', nombre === 'pedido');
+}
+
+async function rastrear(){
+  const orden = document.getElementById('rastreo-orden').value.trim().toUpperCase();
+  const tel = document.getElementById('rastreo-tel').value.trim();
+  const error = document.getElementById('rastreo-error');
+  const resultado = document.getElementById('rastreo-resultado');
+  error.style.display = 'none';
+  resultado.innerHTML = '';
+
+  if (!orden || !tel){
+    error.textContent = 'Necesitamos el número de pedido y el teléfono.';
+    error.style.display = 'block';
+    return;
+  }
+
+  const r = await fetch(`/api/v1/alpez/tienda/orders/${encodeURIComponent(orden)}?phone=${encodeURIComponent(tel)}`);
+  const d = await r.json();
+  if (!r.ok){
+    error.textContent = typeof d.detail === 'string' ? d.detail : 'No encontramos ese pedido.';
+    error.style.display = 'block';
+    return;
+  }
+
+  const items = (d.items || []).map(i => {
+    const p = estado.productos.find(x => x.sku === i.sku);
+    return `<div class="lin"><span>${i.qty} × ${p ? p.nombre : i.sku}</span><span>${formatoUSD(i.line_total_usd ?? 0)}</span></div>`;
+  }).join('');
+  resultado.innerHTML = `
+    <div class="ok-card" style="margin-top:12px">
+      <h2>${d.order_id}</h2>
+      <p class="nota" style="margin:4px 0 0">${d.direccion || ''}</p>
+      <ul class="pasos">
+        ${d.pasos.map(p => `<li class="${p.hecho ? 'hecho' : ''}"><span class="punto"></span>${p.paso}</li>`).join('')}
+      </ul>
+      <div class="resumen">${items}
+        <div class="lin tot"><span>Total</span><span>${formatoUSD(d.total_usd ?? 0)}</span></div>
+      </div>
+    </div>`;
+}
+
+cargar();
+</script>
+</body>
+</html>

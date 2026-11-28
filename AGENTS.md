@@ -53,6 +53,45 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - `ALPEZ_WHATSAPP_DESPACHO` (solo dígitos, con código de país) habilita el botón de WhatsApp en el
   resumen del pedido. Sin esa variable el panel muestra la instrucción en vez del botón.
 
+## Tienda del consumidor (cara al público)
+
+- Dos caras sobre el mismo motor y el mismo repositorio:
+  - `/` — **Alpez Distribuidora**: back office del mayor (cajas, auditoría, rutas, despacho).
+  - `/tienda` — **Alpez Market**: tienda en línea del consumidor final.
+- `AgenteTiendaConsumidor` vende por **unidades**, no por bulto: deriva el precio unitario del costo
+  del bulto con `MARGEN_DETAL = 1.35`. El catálogo público **nunca** expone `costo_usd_bulto`.
+- El pedido web entra a la misma cola de despacho con `channel = "TIENDA_EN_LINEA"` y `route_id`
+  según la zona. El manifiesto lo trata como caso normal: el picking muestra "unidades sueltas".
+- Endpoints públicos: `GET /api/v1/alpez/tienda/catalog`, `POST /api/v1/alpez/tienda/orders`,
+  `GET /api/v1/alpez/tienda/orders/{id}?phone=`. El rastreo exige el teléfono del pedido.
+- Defensas del pedido público: mínimo `MIN_ORDER_USD` (10), referencia de pago obligatoria salvo
+  efectivo contra entrega, referencia repetida → 409, `idempotency_key` evita el doble toque,
+  y `MAX_PEDIDOS_POR_IP = 8` en `VENTANA_LIMITE_SEG = 600` → 429. El límite vive en memoria del
+  proceso: con varios workers cada uno cuenta por separado.
+- Cerrar el ciclo: `POST /api/v1/alpez/dispatch/{manifest_id}/deliver/{order_id}` marca la parada
+  como ENTREGADO y el cliente lo ve en `/tienda` (pestaña "Mi pedido").
+- `manifest-tienda.json` es el manifiesto PWA de la tienda (`start_url: /tienda`); `manifest.json`
+  sigue siendo el del back office.
+- Prueba de extremo a extremo: `python test_alpez_v4.py` (arranca uvicorn en un puerto libre con
+  base temporal; no necesita dependencias extra).
+- El inventario guardado se normaliza contra `INVENTARIO_ESQUEMA` al cargar el estado, así una base
+  vieja sin `unidades_bulto` no rompe el catálogo.
+
+## Links de marketing y referidos
+
+- `AgenteReferidos` guarda los códigos a mano: `ALPEZ` (casa matriz), `CARLOS-NORTE` (RUTA-NORTE)
+  y `LUISANA-SUR` (RUTA-SUR). No hay alta desde la interfaz: se agregan en `__init__`.
+- El enlace que se comparte es `/r/<codigo>`, que responde 307 a `/tienda?ref=<codigo>`. Un código
+  inválido también termina en la tienda: el link compartido nunca abre el panel interno.
+- La tienda guarda el código en `localStorage.alpez_ref` hasta que el cliente borre los datos del
+  sitio, preselecciona la zona del vendedor y manda `referral_code` en el pedido.
+- El pedido guarda `referral_code` y `referral_nombre`; `/api/v1/alpez/referidos` suma pedidos y
+  monto por código. Es lo que pinta el panel "Links para compartir con clientes".
+- `_url_publica()` arma los enlaces con `X-Forwarded-Proto`/`X-Forwarded-Host` y fuerza https fuera
+  de localhost; `ALPEZ_PUBLIC_URL` fija el dominio cuando hay un proxy que no manda esos headers.
+- Higiene de buscadores: `robots.txt` deja `/tienda` abierto y cierra el resto; el panel lleva
+  `noindex`. El objetivo es que quien busque "Alpez" en Google llegue a la tienda, no a las cajas.
+
 ## Invariants
 
 - Price tiers are computed from cost in `AgentePosteo.generar_catalogo_alpez`: 1.24 retail,

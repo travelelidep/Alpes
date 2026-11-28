@@ -1,7 +1,7 @@
 /* Modo app: instala Alpez en el teléfono y arranca aunque no haya señal.
    Nunca cachea /api/*: un precio o un stock viejo en caja es peor que un error. */
-const CACHE = "alpez-shell-v1";
-const SHELL = ["/", "/manifest.json", "/icon-192.png", "/icon-512.png"];
+const CACHE = "alpez-shell-v2";
+const SHELL = ["/", "/tienda", "/manifest.json", "/manifest-tienda.json", "/icon-192.png", "/icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(
@@ -33,8 +33,10 @@ self.addEventListener("fetch", (e) => {
         }
         return res;
       })
-      .catch(() =>
-        caches.match(req).then((hit) => hit || (req.mode === "navigate" ? caches.match("/") : undefined))
-      )
+      .catch(() => {
+        // Sin señal, la tienda no debe abrir el panel del mayor ni al revés.
+        const respaldo = url.pathname.startsWith("/tienda") ? "/tienda" : "/";
+        return caches.match(req).then((hit) => hit || (req.mode === "navigate" ? caches.match(respaldo) : undefined));
+      })
   );
 });

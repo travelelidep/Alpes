@@ -3,6 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="theme-color" content="#0b1120" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -177,10 +178,13 @@
 
 <header>
   <div>
-    <h1>ALPEZ APP · ECOSISTEMA AUTOMATIZADO</h1>
-    <small style="opacity:0.9;">Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas & Despacho</small>
+    <h1>ALPEZ DISTRIBUIDORA</h1>
+    <small style="opacity:0.9;">Control del mayor · Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas & Despacho</small>
   </div>
-  <div class="badge-sec" id="tasa-badge">🛡️ ALPEZ LEDGER SHA-256 · Bs. 46,50/$</div>
+  <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
+    <a class="btn btn-green" href="/tienda" target="_blank" rel="noopener" style="text-decoration:none;padding:8px 14px;font-size:0.8rem;">Ver tienda del consumidor ↗</a>
+    <div class="badge-sec" id="tasa-badge">🛡️ ALPEZ LEDGER SHA-256 · Bs. 46,50/$</div>
+  </div>
 </header>
 
 <div class="tabs">
@@ -203,6 +207,15 @@
       <input id="catalog-search" type="search" placeholder="Buscar por nombre, SKU o código de barras…"
              oninput="renderProducts()"
              style="flex:1;min-width:220px;padding:11px 14px;border-radius:10px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);font-size:0.9rem;" />
+    </div>
+
+    <div class="card" style="margin-bottom:16px;">
+      <span class="tag tag-green">LINKS PARA COMPARTIR CON CLIENTES</span>
+      <h3>App de marketing por vendedor</h3>
+      <p style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+        Cada link abre la tienda del consumidor, nunca este panel. El pedido queda a nombre de quien comparte el link.
+      </p>
+      <div id="referidos-lista" style="margin-top:10px;"></div>
     </div>
 
     <div class="grid" id="product-grid"></div>
@@ -345,7 +358,7 @@
 
 <div class="cart-bar">
   <div>
-    <div style="font-size:0.78rem;color:var(--muted);">Total Pedido Alpez App (Mín. $80 despacho)</div>
+    <div style="font-size:0.78rem;color:var(--muted);">Total pedido del mayor (mínimo $80 para despacho)</div>
     <strong id="cart-summary">$0.00 (Bs. 0,00) · 0 bultos</strong>
   </div>
   <button class="btn" style="width:auto;padding:10px 18px;" onclick="processSecurePayment()">Confirmar Pago, Caja y Despacho</button>
@@ -660,6 +673,58 @@
     `).join("");
   }
 
+  async function renderReferidos() {
+    const caja = document.getElementById("referidos-lista");
+    try {
+      const datos = await api("/api/v1/alpez/referidos");
+      caja.innerHTML = datos.referidos.map((r, i) => `
+        <div class="tier-row" style="align-items:flex-start;gap:10px;">
+          <span>
+            <strong>${r.nombre}</strong> · ${r.rol}<br>
+            <span style="color:var(--muted);font-size:0.76rem;">${r.enlace}</span><br>
+            <span style="color:var(--muted);font-size:0.76rem;">${r.pedidos} pedido(s) por este link · ${money(r.total_usd)}</span>
+          </span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button class="btn btn-blue" style="padding:6px 10px;font-size:0.72rem;" onclick="copiarLink(${i})">Copiar link</button>
+            <button class="btn btn-green" style="padding:6px 10px;font-size:0.72rem;" onclick="compartirWhatsApp(${i})">Enviar por WhatsApp</button>
+          </span>
+        </div>`).join("");
+      state.referidos = datos.referidos;
+    } catch (e) {
+      caja.innerHTML = `<p style="color:var(--muted);font-size:0.82rem;">No se pudieron cargar los links: ${e.message}</p>`;
+    }
+  }
+
+  async function copiarTexto(texto) {
+    try {
+      if (navigator.clipboard && window.isSecureContext) {
+        await navigator.clipboard.writeText(texto);
+        return;
+      }
+    } catch (e) {
+      // El navegador puede negar el portapapeles; se copia igual con el método clásico.
+    }
+    const area = document.createElement("textarea");
+    area.value = texto;
+    area.style.position = "fixed";
+    area.style.opacity = "0";
+    document.body.appendChild(area);
+    area.select();
+    document.execCommand("copy");
+    document.body.removeChild(area);
+  }
+
+  async function copiarLink(indice) {
+    const r = state.referidos[indice];
+    await copiarTexto(r.enlace);
+    setStatus("ok", `Link copiado: ${r.enlace}`);
+  }
+
+  function compartirWhatsApp(indice) {
+    const r = state.referidos[indice];
+    window.open(`https://wa.me/?text=${encodeURIComponent(r.mensaje)}`, "_blank");
+  }
+
   function renderDispatch() {
     const grid = document.getElementById("dispatch-grid");
     const pendientes = state.pendingOrders;
@@ -674,7 +739,15 @@
           <div class="tiers">
             ${pendientes.map(o => `
               <div class="tier-row">
-                <span>${o.order_id} · ${o.customer_name} · ${o.total_weight_kg} kg</span>
+                <span>
+                  ${o.channel === "TIENDA_EN_LINEA"
+                    ? '<span class="tag tag-green" style="margin-right:6px;">TIENDA ONLINE</span>'
+                    : '<span class="tag tag-blue" style="margin-right:6px;">MAYOR</span>'}
+                  ${o.order_id} · ${o.customer_name} · ${o.customer_phone || "sin teléfono"} · ${o.total_weight_kg} kg
+                  <br><span style="color:var(--muted);font-size:0.76rem;">
+                    ${o.customer_address || ""}${o.pay_ref ? " · ref " + o.pay_ref : ""}${o.nota_cliente ? " · nota: " + o.nota_cliente : ""}
+                  </span>
+                </span>
                 <strong>${money(o.subtotal_usd)} · ${o.route_id}</strong>
               </div>`).join("")}
           </div>
@@ -701,7 +774,10 @@
           <strong style="font-size:0.85rem;color:#fdba74;">Lista de Picking en Almacén (ordenada por pasillo):</strong>
           ${m.hoja_picking_almacen.map(item => `
             <div class="picking-item">
-              <span><strong>[${item.pasillo}]</strong> ${item.producto} — <strong>${item.total_bultos_retirar} bultos</strong> (${item.peso_total_kg} kg)</span>
+              <span><strong>[${item.pasillo}]</strong> ${item.producto} — <strong>${[
+                item.total_bultos_retirar ? item.total_bultos_retirar + " bultos" : "",
+                item.total_unidades_sueltas ? item.total_unidades_sueltas + " unidades sueltas" : ""
+              ].filter(Boolean).join(" + ")}</strong> (${item.peso_total_kg} kg)</span>
               <input type="checkbox" style="width:18px;height:18px;margin:0;" />
             </div>`).join("")}
         </div>
@@ -711,13 +787,27 @@
             <div class="picking-item">
               <span><strong>#${c.orden_parada} ${c.cliente}</strong> (${c.order_id}) · ${c.direccion}<br>
               <span style="color:var(--muted);font-size:0.78rem;">Factura NOB: ${c.nob_factura} · Tel: ${c.telefono}</span></span>
-              <span style="color:#6ee7b7;font-weight:600;">${c.metodo_pago} · ${money(c.monto_usd)}</span>
+              <span style="display:flex;flex-direction:column;align-items:flex-end;gap:6px;">
+                <span style="color:#6ee7b7;font-weight:600;">${c.metodo_pago} · ${money(c.monto_usd)}</span>
+                ${c.estado_entrega === "ENTREGADO"
+                  ? '<span class="tag tag-green">ENTREGADO</span>'
+                  : `<button class="btn btn-blue" style="padding:6px 10px;font-size:0.72rem;" onclick="marcarEntregado('${m.manifest_id}','${c.order_id}')">Marcar entregado</button>`}
+              </span>
             </div>`).join("")}
         </div>
       </div>
     `).join("");
 
     grid.innerHTML = html || `<p style="color:var(--muted);">Sin pedidos pendientes ni manifiestos generados.</p>`;
+  }
+
+  async function marcarEntregado(manifestId, orderId) {
+    try {
+      await api(`/api/v1/alpez/dispatch/${encodeURIComponent(manifestId)}/deliver/${encodeURIComponent(orderId)}`, { method: "POST" });
+      await refreshDispatch();
+    } catch (e) {
+      alert("No se pudo marcar la entrega: " + e.message);
+    }
   }
 
   async function generateManifest(routeId) {
@@ -929,6 +1019,7 @@
       document.getElementById("tasa-badge").textContent = `🛡️ ${cat.brand} · ${bs(state.tasa)}/$`;
       renderProducts();
       updateCartSummary();
+      await renderReferidos();
       await refreshAll();
       setStatus("ok", `Conectado al API Alpez v4 · Sistema NOB. Tasa operativa ${bs(state.tasa)}/$ · Pedido mínimo de despacho ${money(state.minOrder)}.`);
       updateRecommendedAccount();

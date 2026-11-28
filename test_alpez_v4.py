@@ -1,0 +1,227 @@
+"""Prueba de extremo a extremo de Alpez App v4 contra un servidor real.
+
+Arranca uvicorn en un puerto libre con una base temporal, ejercita la tienda del
+consumidor y el flujo de despacho, y cierra. Sin dependencias extra:
+
+    python test_alpez_v4.py
+"""
+import json
+import os
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+RAIZ = Path(__file__).parent
+FALLOS = []
+
+
+def puerto_libre():
+    with socket.socket() as s:
+        s.bind(("127.0.0.1", 0))
+        return s.getsockname()[1]
+
+
+def pedir(base, ruta, metodo="GET", cuerpo=None, cabeceras=None):
+    datos = json.dumps(cuerpo).encode() if cuerpo is not None else None
+    peticion = urllib.request.Request(base + ruta, data=datos, method=metodo)
+    if datos:
+        peticion.add_header("Content-Type", "application/json")
+    for clave, valor in (cabeceras or {}).items():
+        peticion.add_header(clave, valor)
+    try:
+        with urllib.request.urlopen(peticion, timeout=30) as respuesta:
+            crudo = respuesta.read()
+            tipo = respuesta.headers.get("Content-Type", "")
+            if "json" in tipo:
+                return respuesta.status, json.loads(crudo)
+            return respuesta.status, crudo
+    except urllib.error.HTTPError as error:
+        crudo = error.read()
+        try:
+            return error.code, json.loads(crudo)
+        except json.JSONDecodeError:
+            return error.code, crudo
+
+
+def validar(nombre, condicion, detalle=""):
+    if condicion:
+        print(f"  OK   {nombre}")
+    else:
+        print(f"  FALLA {nombre} {detalle}")
+        FALLOS.append(nombre)
+
+
+def main():
+    puerto = puerto_libre()
+    base = f"http://127.0.0.1:{puerto}"
+    carpeta = tempfile.mkdtemp(prefix="alpez_test_")
+    entorno = dict(os.environ)
+    entorno["ALPEZ_DATABASE_URL"] = f"sqlite:///{carpeta}/estado.db"
+    entorno["ALPEZ_WHATSAPP_DESPACHO"] = "584140000000"
+
+    proceso = subprocess.Popen(
+        [sys.executable, "-m", "uvicorn", "alpez_app_system_v4_connector_api_gateway:app",
+         "--host", "127.0.0.1", "--port", str(puerto), "--log-level", "warning"],
+        cwd=RAIZ, env=entorno, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+    )
+    try:
+        for _ in range(60):
+            try:
+                if pedir(base, "/api/v1/alpez/config")[0] == 200:
+                    break
+            except OSError:
+                time.sleep(0.5)
+        else:
+            raise RuntimeError("el servidor no arrancó")
+
+        print("Interfaz y archivos PWA")
+        for ruta in ("/", "/tienda", "/manifest.json", "/manifest-tienda.json", "/sw.js", "/icon-192.png"):
+            validar(f"GET {ruta}", pedir(base, ruta)[0] == 200)
+
+        print("Catálogo del consumidor")
+        estado, catalogo = pedir(base, "/api/v1/alpez/tienda/catalog")
+        validar("catálogo responde", estado == 200)
+        validar("cuatro productos publicados", len(catalogo["products"]) == 4)
+        validar("no filtra el costo del bulto",
+                all("costo_usd_bulto" not in p and "costo" not in p for p in catalogo["products"]))
+        precios = {p["sku"]: p["precio_usd"] for p in catalogo["products"]}
+        validar("precio unitario por encima del costo", precios["HAR-PAN-1KG"] > 0.6,
+                f"HAR-PAN-1KG={precios['HAR-PAN-1KG']}")
+        validar("métodos de pago del público", len(catalogo["metodos_pago"]) == 6)
+
+        print("Links de marketing")
+        estado, pagina = pedir(base, "/r/CARLOS-NORTE")
+        validar("el link compartido abre la tienda", estado == 200 and b"Alpez Market" in pagina)
+        estado, robots = pedir(base, "/robots.txt")
+        validar("robots deja abierta la tienda y cierra el panel",
+                b"Allow: /tienda" in robots and b"Disallow: /" in robots)
+        estado, panel = pedir(base, "/")
+        validar("el panel interno pide no ser indexado", b'name="robots" content="noindex' in panel)
+        estado, pagina = pedir(base, "/r/CODIGO-QUE-NO-EXISTE")
+        validar("un link inválido nunca abre el panel interno",
+                estado == 200 and b"Alpez Market" in pagina and b"Agente Caja" not in pagina)
+        estado, referido = pedir(base, "/api/v1/alpez/tienda/referido/carlos-norte")
+        validar("el código se resuelve sin importar mayúsculas", estado == 200 and referido["nombre"] == "Carlos Méndez")
+        validar("el referido sugiere su zona", referido["zona_sugerida"] == "MARACAIBO_NORTE")
+        estado, desconocido = pedir(base, "/api/v1/alpez/tienda/referido/NO-EXISTE")
+        validar("un código inventado no atribuye venta", desconocido["valido"] is False)
+
+        print("Pedido del consumidor")
+        pedido = {
+            "customer_name": "Yulimar Chacín",
+            "customer_phone": "0414-7654321",
+            "customer_address": "Calle 77 con Av. 12, Bella Vista, casa 3",
+            "zone": "MARACAIBO_NORTE",
+            "payment_method": "PAGO_MOVIL_INTERBANCARIO",
+            "bank_code": "0102",
+            "pay_ref": "PRUEBA-7701",
+            "idempotency_key": "clave-e2e-1",
+            "referral_code": "CARLOS-NORTE",
+            "items": [{"sku": "HAR-PAN-1KG", "qty": 4}, {"sku": "ACE-VEG-1L", "qty": 2}, {"sku": "AZU-REF-1KG", "qty": 2}],
+        }
+        estado, creado = pedir(base, "/api/v1/alpez/tienda/orders", "POST", pedido)
+        validar("pedido creado", estado == 200 and creado["status"] == "PEDIDO_RECIBIDO", str(creado))
+        orden = creado.get("order_id", "")
+        validar("total en dólares", abs(creado.get("total_usd", 0) - 11.60) < 0.01, str(creado.get("total_usd")))
+        validar("total en bolívares a la tasa", abs(creado.get("total_ves", 0) - 11.60 * 46.5) < 0.5)
+        validar("factura del Sistema NOB", str(creado.get("nob_factura", "")).startswith("NOB-SALE"))
+
+        estado, repetido = pedir(base, "/api/v1/alpez/tienda/orders", "POST", pedido)
+        validar("doble toque no duplica", repetido.get("order_id") == orden)
+
+        print("Validaciones del pedido")
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-2", "pay_ref": "PRUEBA-7799", "items": [{"sku": "ARR-BLA-1KG", "qty": 1}]})
+        validar("rechaza por debajo del mínimo", estado == 400 and "mínimo" in respuesta["detail"])
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-3", "pay_ref": "PRUEBA-7701", "items": [{"sku": "ARR-BLA-1KG", "qty": 12}]})
+        validar("rechaza referencia repetida", estado == 409)
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-4", "pay_ref": "PRUEBA-7702", "items": [{"sku": "HAR-PAN-1KG", "qty": 90000}]})
+        validar("rechaza stock insuficiente", estado == 400 and "Solo quedan" in respuesta["detail"])
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-5", "customer_address": ""})
+        validar("rechaza dirección vacía", estado == 422)
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-6", "zone": "CARACAS"})
+        validar("rechaza zona no cubierta", estado == 422)
+
+        print("Rastreo del pedido")
+        estado, rastreo = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04147654321")
+        validar("rastreo con teléfono correcto", estado == 200 and rastreo["estado"] == "RECIBIDO_EN_ALMACEN")
+        validar("primer paso marcado", rastreo["pasos"][0]["hecho"] is True)
+        estado, _ = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04240000000")
+        validar("teléfono ajeno no ve el pedido", estado == 403)
+        validar("el rastreo no expone el costo unitario",
+                all("unit_cost_usd" not in item for item in rastreo["items"]))
+
+        estado, resumen = pedir(base, "/api/v1/alpez/referidos")
+        carlos = next(r for r in resumen["referidos"] if r["codigo"] == "CARLOS-NORTE")
+        validar("el pedido queda atribuido al vendedor", carlos["pedidos"] == 1 and carlos["total_usd"] == 11.60, str(carlos))
+        validar("el link se arma con el dominio real", carlos["enlace"].endswith("/r/CARLOS-NORTE"))
+
+        print("Despacho con unidades sueltas")
+        estado, cola = pedir(base, "/api/v1/alpez/dispatch/pending")
+        validar("pedido en cola de despacho", any(o["order_id"] == orden for o in cola["orders"]))
+        estado, manifiesto = pedir(base, "/api/v1/alpez/dispatch/RUTA-NORTE/generate-manifest", "POST")
+        validar("manifiesto generado", estado == 200 and manifiesto.get("manifest_id"))
+        picking = {p["sku"]: p for p in manifiesto["hoja_picking_almacen"]}
+        validar("picking con 4 unidades sueltas de harina", picking["HAR-PAN-1KG"]["total_unidades_sueltas"] == 4,
+                str(picking["HAR-PAN-1KG"]))
+        parada = next(p for p in manifiesto["hoja_ruta_paradas"] if p["order_id"] == orden)
+        validar("parada con dirección y teléfono",
+                parada["direccion"].startswith("Calle 77") and parada["telefono"] == "04147654321")
+        validar("parada con los artículos", len(parada["items"]) == 3)
+
+        estado, entrega = pedir(base, f"/api/v1/alpez/dispatch/{manifiesto['manifest_id']}/deliver/{orden}", "POST")
+        validar("entrega confirmada", estado == 200 and entrega["status"] == "ENTREGADO")
+        estado, rastreo = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04147654321")
+        validar("el cliente ve ENTREGADO", rastreo["estado"] == "ENTREGADO" and all(p["hecho"] for p in rastreo["pasos"]))
+
+        print("Mayorista sigue operativo")
+        estado, mayor = pedir(base, "/api/v1/alpez/orders", "POST", {
+            "order_id": "ALP-E2E-1", "idempotency_key": "clave-mayor-1",
+            "customer_id": "C-1", "customer_name": "Abasto El Sol C.A.",
+            "customer_phone": "+58 414-1234567", "customer_address": "Bella Vista",
+            "route_id": "RUTA-SUR", "channel": "ALPEZ_APP",
+            "payment_method": "PAGO_MOVIL_INTERBANCARIO",
+            "items": [{"sku": "HAR-PAN-1KG", "qty": 4}],
+        })
+        validar("pedido del mayor creado", estado == 200 and mayor["status"].startswith("APPROVED"), str(mayor)[:200])
+        estado, catalogo_mayor = pedir(base, "/api/v1/alpez/catalog")
+        validar("catálogo del mayor responde", estado == 200 and len(catalogo_mayor["products"]) == 4)
+
+        print("Caja y auditoría")
+        estado, metodos = pedir(base, "/api/v1/alpez/payments/venezuela-methods")
+        validar("medios de pago Venezuela", estado == 200 and "PAGO_MOVIL_INTERBANCARIO" in metodos["metodos"])
+        estado, cajas = pedir(base, "/api/v1/alpez/stores/registers")
+        validar("cajas multi-tienda", estado == 200 and len(cajas["registers"]) == 4)
+        estado, auditoria = pedir(base, "/api/v1/alpez/audit/global")
+        validar("auditoría global", estado == 200 and "auditor_status" in auditoria)
+
+        print("Límite de pedidos por IP")
+        codigos = []
+        for i in range(10):
+            estado, _ = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {
+                **pedido, "idempotency_key": f"clave-limite-{i}", "pay_ref": f"LIM-{i:04d}",
+                "items": [{"sku": "ACE-VEG-1L", "qty": 5}],
+            })
+            codigos.append(estado)
+        validar("corta la ráfaga con 429", 429 in codigos, str(codigos))
+    finally:
+        proceso.terminate()
+        try:
+            proceso.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proceso.kill()
+
+    print()
+    if FALLOS:
+        print(f"{len(FALLOS)} fallo(s): {', '.join(FALLOS)}")
+        return 1
+    print("Todo en verde.")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

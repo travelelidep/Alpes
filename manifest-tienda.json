@@ -1,0 +1,33 @@
+{
+  "name": "Alpez Market · Tienda en línea",
+  "short_name": "Alpez Market",
+  "description": "Compra harina, arroz, aceite y azúcar con entrega el mismo día en Maracaibo.",
+  "start_url": "/tienda",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#FFF7F0",
+  "theme_color": "#E4572E",
+  "lang": "es-VE",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "id": "/tienda"
+}

@@ -39,6 +39,17 @@ BANCOS_VENEZUELA = {
     "BINANCE": "Binance Pay / USDT"
 }
 
+# La tienda al público solo ofrece las formas de pago que el comprador puede usar solo;
+# punto de venta y cashea se manejan en tienda física.
+METODOS_PAGO_CONSUMIDOR = [
+    ("PAGO_MOVIL_INTERBANCARIO", "Pago Móvil interbancario"),
+    ("TRANSFERENCIA_MISMO_BANCO", "Transferencia mismo banco"),
+    ("EFECTIVO_DIVISAS_USD", "Efectivo en dólares al recibir"),
+    ("EFECTIVO_BOLIVARES_VES", "Efectivo en bolívares al recibir"),
+    ("ZELLE_USD", "Zelle"),
+    ("USDT_BINANCE", "USDT"),
+]
+
 METODOS_PAGO_VZLA = [
     "PAGO_MOVIL_INTERBANCARIO",
     "PUNTO_VENTA_DEBITO_CREDITO",
@@ -53,14 +64,14 @@ METODOS_PAGO_VZLA = [
 
 
 class SistemaNobAdapter:
-    """Adaptador bidireccional oficial con el ERP Sistema NOB."""
+    """Adaptador bidireccional oficial con el ERP Sistema NOB (Alpez Distribuidora)."""
     def __init__(self):
         self.tasa_bcv_operativa = 46.50
         self.inventario_nob = {
-            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0},
-            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5},
-            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0},
-            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0},
+            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0},
+            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0},
+            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0, "unidades_bulto": 24, "unidades_vendidas": 0},
+            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0},
         }
         self.documentos_creados = []
 
@@ -181,6 +192,156 @@ class AgentePosteo:
         return catalogo
 
 
+class AgenteTiendaConsumidor:
+    """Cara al público de Alpez Distribuidora: vende por unidad, con mínimo y margen del detal.
+
+    El mayor vende bultos cerrados; la tienda en línea vende unidades sueltas del mismo
+    bulto, así que el precio se deriva del costo por bulto dividido entre sus unidades.
+    """
+    MARGEN_DETAL = 1.35
+    MIN_ORDER_USD = 10.00
+
+    def unidades_disponibles(self, nob_adapter: SistemaNobAdapter, sku: str) -> int:
+        data = nob_adapter.inventario_nob[sku]
+        total = data["stock"] * data["unidades_bulto"]
+        return max(0, total - data.get("unidades_vendidas", 0))
+
+    def generar_catalogo(self, nob_adapter: SistemaNobAdapter) -> List[Dict[str, Any]]:
+        catalogo = []
+        for sku, data in nob_adapter.inventario_nob.items():
+            unidades = data["unidades_bulto"]
+            disponible = self.unidades_disponibles(nob_adapter, sku)
+            catalogo.append({
+                "sku": sku,
+                "nombre": data["nombre"].split(" (")[0],
+                "barcode": data["nob_code"],
+                "precio_usd": round(data["costo"] * self.MARGEN_DETAL / unidades, 2),
+                "unidades_bulto": unidades,
+                "peso_unitario_kg": round(data["peso_kg"] / unidades, 3),
+                "stock_unidades": disponible,
+                "estado_app": "PUBLICADO" if disponible > 0 else "AGOTADO_OCULTO",
+            })
+        return catalogo
+
+    def preciar_pedido(self, nob_adapter: SistemaNobAdapter, items: List[Dict[str, Any]]) -> Dict[str, Any]:
+        """Recalcula cada línea en el servidor: el navegador nunca fija el precio."""
+        catalogo = {p["sku"]: p for p in self.generar_catalogo(nob_adapter)}
+        lineas: List[Dict[str, Any]] = []
+        subtotal = 0.0
+        peso_kg = 0.0
+
+        for item in items:
+            sku = item["sku"]
+            qty = int(item["qty"])
+            prod = catalogo.get(sku)
+            if prod is None:
+                return {"ok": False, "reason": f"El producto {sku} no está disponible en la tienda."}
+            if qty <= 0:
+                return {"ok": False, "reason": "Cantidad inválida."}
+            if qty > prod["stock_unidades"]:
+                return {"ok": False, "reason": f"Solo quedan {prod['stock_unidades']} unidades de {prod['nombre']}."}
+
+            total = round(prod["precio_usd"] * qty, 2)
+            subtotal += total
+            peso_kg += prod["peso_unitario_kg"] * qty
+            lineas.append({
+                "sku": sku,
+                "qty": qty,
+                "unidad_venta": "UNIDAD",
+                "unidades_por_bulto": prod["unidades_bulto"],
+                "peso_unitario_kg": prod["peso_unitario_kg"],
+                "unit_price_usd": prod["precio_usd"],
+                "unit_cost_usd": nob_adapter.inventario_nob[sku]["costo"] / prod["unidades_bulto"],
+                "line_total_usd": total,
+            })
+
+        if not lineas:
+            return {"ok": False, "reason": "El pedido no tiene productos."}
+
+        return {
+            "ok": True,
+            "items": lineas,
+            "subtotal_usd": round(subtotal, 2),
+            "peso_kg": round(peso_kg, 2),
+            "min_order_usd": self.MIN_ORDER_USD,
+        }
+
+    def reservar_stock(self, nob_adapter: SistemaNobAdapter, items: List[Dict[str, Any]]) -> None:
+        for item in items:
+            data = nob_adapter.inventario_nob[item["sku"]]
+            data["unidades_vendidas"] = data.get("unidades_vendidas", 0) + int(item["qty"])
+
+
+class AgenteReferidos:
+    """Links de marketing con vendedor: quien comparte el link se lleva el pedido.
+
+    Cada vendedor de ruta y la casa matriz tienen un código. El enlace corto `/r/<codigo>`
+    abre siempre la tienda del consumidor, nunca el panel interno: quien recibe el mensaje
+    de WhatsApp no debe ver cajas, arqueos ni auditoría.
+    """
+
+    def __init__(self):
+        self.codigos = {
+            "ALPEZ": {
+                "codigo": "ALPEZ",
+                "nombre": "Alpez Distribuidora",
+                "rol": "Casa matriz",
+                "saludo": "Hola, te escribe Alpez Distribuidora.",
+                "route_id": None,
+                "zona": None,
+            },
+            "CARLOS-NORTE": {
+                "codigo": "CARLOS-NORTE",
+                "nombre": "Carlos Méndez",
+                "rol": "Vendedor Bella Vista",
+                "saludo": "Hola, soy Carlos Méndez de Alpez Distribuidora.",
+                "route_id": "RUTA-NORTE",
+                "zona": "MARACAIBO_NORTE",
+            },
+            "LUISANA-SUR": {
+                "codigo": "LUISANA-SUR",
+                "nombre": "Luisana Rivas",
+                "rol": "Vendedora San Francisco",
+                "saludo": "Hola, soy Luisana Rivas de Alpez Distribuidora.",
+                "route_id": "RUTA-SUR",
+                "zona": "MARACAIBO_SUR",
+            },
+        }
+
+    def normalizar(self, codigo: str) -> str:
+        limpio = "".join(c for c in (codigo or "").upper() if c.isalnum() or c in "-_")
+        return limpio[:24]
+
+    def resolver(self, codigo: str):
+        return self.codigos.get(self.normalizar(codigo))
+
+    def enlace(self, base_url: str, codigo: str) -> str:
+        return f"{base_url.rstrip('/')}/r/{self.normalizar(codigo)}"
+
+    def mensaje(self, base_url: str, codigo: str) -> str:
+        ref = self.resolver(codigo)
+        if ref is None:
+            return ""
+        return (
+            f"{ref['saludo']} Compra harina, arroz, aceite y azúcar por unidad y "
+            f"recíbelo el mismo día en Maracaibo. Pide aquí: {self.enlace(base_url, ref['codigo'])}"
+        )
+
+    def resumen(self, base_url: str, pedidos: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Cuenta los pedidos que llegaron por cada link, para saber qué vendedor trae venta."""
+        filas = []
+        for codigo, ref in self.codigos.items():
+            propios = [p for p in pedidos if self.normalizar(p.get("referral_code", "")) == codigo]
+            filas.append({
+                **ref,
+                "enlace": self.enlace(base_url, codigo),
+                "mensaje": self.mensaje(base_url, codigo),
+                "pedidos": len(propios),
+                "total_usd": round(sum(p.get("subtotal_usd", p.get("monto_usd", 0)) for p in propios), 2),
+            })
+        return sorted(filas, key=lambda f: f["total_usd"], reverse=True)
+
+
 class AgenteComprasAlpez:
     """Consolida demanda de Alpez App + Tiendas + Rutas y arma órdenes de compra por volumen."""
     def evaluar_reposicion(self, nob_adapter: SistemaNobAdapter, ventas_proyectadas_7d: Dict[str, int]) -> Dict[str, Any]:
@@ -257,7 +418,8 @@ class AgenteDistribucionDespacho:
                 sku = item["sku"]
                 qty = item["qty"]
                 prod_meta = nob_adapter.inventario_nob[sku]
-                peso_linea = prod_meta["peso_kg"] * qty
+                por_unidad = item.get("peso_unitario_kg")
+                peso_linea = (por_unidad if por_unidad else prod_meta["peso_kg"]) * qty
                 peso_pedido += peso_linea
                 peso_total_kg += peso_linea
                 if sku not in picking_consolidado:
@@ -266,9 +428,13 @@ class AgenteDistribucionDespacho:
                         "pasillo": prod_meta["pasillo"],
                         "producto": prod_meta["nombre"],
                         "total_bultos_retirar": 0,
+                        "total_unidades_sueltas": 0,
                         "peso_total_kg": 0.0
                     }
-                picking_consolidado[sku]["total_bultos_retirar"] += qty
+                if por_unidad:
+                    picking_consolidado[sku]["total_unidades_sueltas"] += qty
+                else:
+                    picking_consolidado[sku]["total_bultos_retirar"] += qty
                 picking_consolidado[sku]["peso_total_kg"] = round(picking_consolidado[sku]["peso_total_kg"] + peso_linea, 2)
 
             paradas_entrega.append({
@@ -281,6 +447,9 @@ class AgenteDistribucionDespacho:
                 "metodo_pago": ped["payment_method"],
                 "monto_usd": ped["subtotal_usd"],
                 "peso_kg": round(peso_pedido, 2),
+                "canal": ped.get("channel", "ALPEZ_APP"),
+                "referencia_pago": ped.get("pay_ref", ""),
+                "items": ped.get("items", []),
                 "estado_entrega": "ASIGNADO_A_CAMION"
             })
 
