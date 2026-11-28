@@ -19,6 +19,8 @@ gateway imports the orchestrator by its full filename:
 - `alpez_app_system_v4_connector_api_gateway.py` — FastAPI app, REST endpoints, serves the UI at `/`.
 - `alpez_app_system_v4_frontend_index.html` — single-page UI; all data comes from the API, no mock arrays.
 - `alpez_app_system_v4_schema.sql` — PostgreSQL DDL. Not wired to the app: state lives in memory or in the `alpez_state` snapshot row.
+- `alpez_tienda_consumidor.html` — tienda del público en `/tienda`.
+- `alpez_app_carga.html`, `alpez_app_despacho.html`, `alpez_app_ruta.html` — apps por rol en `/carga`, `/despacho`, `/ruta`.
 - `alpez_state_store.py` — snapshot persistence (Postgres/SQLite) used to survive restarts and serverless cold starts.
 - `api/index.py` + `vercel.json` — Vercel entrypoint: the same FastAPI app as a serverless function.
 
@@ -91,6 +93,24 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   de localhost; `ALPEZ_PUBLIC_URL` fija el dominio cuando hay un proxy que no manda esos headers.
 - Higiene de buscadores: `robots.txt` deja `/tienda` abierto y cierra el resto; el panel lleva
   `noindex`. El objetivo es que quien busque "Alpez" en Google llegue a la tienda, no a las cajas.
+
+## Apps por rol (el panel reparte accesos)
+
+- El panel principal (`/`) tiene la pestaña "Apps del equipo": lista las apps y da los links
+  para copiar o mandar por WhatsApp. La fuente es `GET /api/v1/alpez/apps`.
+- Cuatro apps: `carga` (almacén carga productos, costos y stock), `despacho` (arma manifiestos
+  y asigna chofer/placa), `ruta` (el chofer ve su hoja de ruta, marca entregas y comparte su
+  ubicación) y `tienda` (el público compra, sin token).
+- `AgenteApps.firmar(rol, secreto)` firma `<rol>.<expiración>.<hmac>`; el link es
+  `/<app>?t=<token>`. `_exigir_app()` acepta el token por `X-Alpez-Token` o por `?t=` y responde
+  401 si falta, está vencido o es de otro rol. El secreto sale de `ALPEZ_APPS_SECRETO` y, si no
+  está, se genera y se guarda en el snapshot.
+- Un token de un rol no abre otra app: cada HTML pide solo su propio prefijo
+  (`/api/v1/alpez/apps/<rol>/...`). Los costos nunca salen en la tienda ni en el rastreo.
+- Ubicación sin GPS: el chofer pulsa "Encender y compartir ubicación" y el navegador manda
+  `lat`/`lon` a `/api/v1/alpez/apps/ruta/manifiestos/{id}/posicion`. El cliente no ve coordenadas
+  sueltas: ve un mapa (`OpenStreetMap embed`), la placa, el chofer, el teléfono y la distancia/ETA.
+  Si el cliente no dio ubicación, se usa la dirección como referencia. Nada de seguimiento satelital.
 
 ## Invariants
 

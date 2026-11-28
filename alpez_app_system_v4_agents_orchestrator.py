@@ -1,9 +1,11 @@
 import hashlib
 import hmac
 import json
+import math
+import time
 import uuid
 from datetime import datetime
-from typing import Dict, List, Any
+from typing import Dict, List, Any, Optional
 
 # ============================================================================
 # ALPEZ APP v4 - MOTOR MULTIAGENTE INTEGRAL CONECTADO A SISTEMA NOB
@@ -68,10 +70,10 @@ class SistemaNobAdapter:
     def __init__(self):
         self.tasa_bcv_operativa = 46.50
         self.inventario_nob = {
-            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0},
-            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0},
-            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0, "unidades_bulto": 24, "unidades_vendidas": 0},
-            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0},
+            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True},
+            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0, "publicado": True},
+            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0, "unidades_bulto": 24, "unidades_vendidas": 0, "publicado": True},
+            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True},
         }
         self.documentos_creados = []
 
@@ -168,6 +170,8 @@ class AgentePosteo:
         catalogo = []
         tasa = nob_adapter.tasa_bcv_operativa
         for sku, data in nob_adapter.inventario_nob.items():
+            if not data.get("publicado", True):
+                continue
             costo = data["costo"]
             p_detal = round(costo * 1.24, 2)
             p_mayor_alpez = round(costo * 1.17, 2)
@@ -209,6 +213,8 @@ class AgenteTiendaConsumidor:
     def generar_catalogo(self, nob_adapter: SistemaNobAdapter) -> List[Dict[str, Any]]:
         catalogo = []
         for sku, data in nob_adapter.inventario_nob.items():
+            if not data.get("publicado", True):
+                continue
             unidades = data["unidades_bulto"]
             disponible = self.unidades_disponibles(nob_adapter, sku)
             catalogo.append({
@@ -342,6 +348,131 @@ class AgenteReferidos:
         return sorted(filas, key=lambda f: f["total_usd"], reverse=True)
 
 
+class AgenteApps:
+    """La app principal reparte apps por rol, cada una con su link firmado.
+
+    Un link suelto no puede abrir la app de carga: el token lleva el rol y la firma
+    de la casa. Así el almacenista no puede tocar manifiestos ni el chofer cambiar precios.
+    """
+
+    ROLES = {
+        "carga": {
+            "clave": "carga",
+            "nombre": "Alpez Carga",
+            "para": "Almacén y compras",
+            "descripcion": "Carga productos, costos y precios, y decide qué se publica en la tienda.",
+        },
+        "despacho": {
+            "clave": "despacho",
+            "nombre": "Alpez Despacho",
+            "para": "Encargado de despacho",
+            "descripcion": "Arma manifiestos por ruta, revisa la hoja de picking y asigna chofer y camión.",
+        },
+        "ruta": {
+            "clave": "ruta",
+            "nombre": "Alpez Camión",
+            "para": "Chofer y ayudantes",
+            "descripcion": "Hoja de ruta del día, entregas, novedades y ubicación en vivo para el cliente.",
+        },
+    }
+
+    RUTA_PUBLICA = {
+        "clave": "tienda",
+        "nombre": "Alpez Market",
+        "para": "Clientes finales",
+        "descripcion": "La tienda: el cliente compra y sigue su pedido hasta la puerta.",
+    }
+
+    def firmar(self, rol: str, secreto: str, dias: int = 180) -> str:
+        expira = int(time.time()) + dias * 86400
+        firma = hmac.new(secreto.encode(), f"{rol}:{expira}".encode(), hashlib.sha256).hexdigest()[:40]
+        return f"{rol}.{expira}.{firma}"
+
+    def validar(self, token: str, secreto: str, rol: str = "") -> bool:
+        try:
+            rol_token, expira_txt, firma = (token or "").split(".")
+            expira = int(expira_txt)
+        except (ValueError, AttributeError):
+            return False
+        if expira < int(time.time()):
+            return False
+        if rol and rol_token != rol:
+            return False
+        esperada = hmac.new(secreto.encode(), f"{rol_token}:{expira}".encode(), hashlib.sha256).hexdigest()[:40]
+        return hmac.compare_digest(esperada, firma)
+
+    def enlaces(self, base_url: str, secreto: str) -> List[Dict[str, Any]]:
+        base = base_url.rstrip("/")
+        apps = []
+        for rol, meta in self.ROLES.items():
+            token = self.firmar(rol, secreto)
+            apps.append({
+                **meta,
+                "token": token,
+                "enlace": f"{base}/{rol}?t={token}",
+                "mensaje": (
+                    f"{meta['nombre']} · {meta['para']}. "
+                    f"Abre este link en el teléfono: {base}/{rol}?t={token}"
+                ),
+            })
+        apps.append({
+            **self.RUTA_PUBLICA,
+            "token": "",
+            "enlace": f"{base}/tienda",
+            "mensaje": f"Compra en Alpez Market y recibe hoy en Maracaibo: {base}/tienda",
+        })
+        return apps
+
+
+class AgenteRastreo:
+    """Última posición del camión y estimación de llegada para el comprador."""
+
+    VELOCIDAD_MEDIA_KMH = 22.0
+
+    def distancia_km(self, lat1: float, lon1: float, lat2: float, lon2: float) -> float:
+        radio = 6371.0
+        d_lat = math.radians(lat2 - lat1)
+        d_lon = math.radians(lon2 - lon1)
+        a = (math.sin(d_lat / 2) ** 2
+             + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(d_lon / 2) ** 2)
+        return round(2 * radio * math.asin(math.sqrt(a)), 2)
+
+    def registrar(self, posiciones: Dict[str, Any], manifiesto_id: str, lat: float, lon: float,
+                  chofer: str, placa: str, precision: float = 0.0) -> Dict[str, Any]:
+        lectura = {
+            "lat": round(float(lat), 6),
+            "lon": round(float(lon), 6),
+            "precision_m": round(float(precision or 0), 1),
+            "chofer": chofer,
+            "placa": placa,
+            "ts": datetime.utcnow().isoformat(),
+            "epoch": int(time.time()),
+        }
+        posiciones[manifiesto_id] = lectura
+        return lectura
+
+    def estado(self, posiciones: Dict[str, Any], manifiesto_id: str,
+               destino: Optional[Dict[str, float]] = None) -> Dict[str, Any]:
+        lectura = posiciones.get(manifiesto_id)
+        if not lectura:
+            return {"disponible": False, "detalle": "El camión todavía no comparte su ubicación."}
+        hace = max(0, int(time.time()) - lectura["epoch"])
+        salida = {
+            "disponible": True,
+            "lat": lectura["lat"],
+            "lon": lectura["lon"],
+            "chofer": lectura["chofer"],
+            "placa": lectura["placa"],
+            "hace_seg": hace,
+            "actualizado": hace < 120,
+        }
+        if destino and destino.get("lat") is not None:
+            distancia = self.distancia_km(lectura["lat"], lectura["lon"], destino["lat"], destino["lon"])
+            salida["distancia_km"] = distancia
+            salida["eta_min"] = max(1, round(distancia / self.VELOCIDAD_MEDIA_KMH * 60))
+        return salida
+
+
 class AgenteComprasAlpez:
     """Consolida demanda de Alpez App + Tiendas + Rutas y arma órdenes de compra por volumen."""
     def evaluar_reposicion(self, nob_adapter: SistemaNobAdapter, ventas_proyectadas_7d: Dict[str, int]) -> Dict[str, Any]:
@@ -449,6 +580,7 @@ class AgenteDistribucionDespacho:
                 "peso_kg": round(peso_pedido, 2),
                 "canal": ped.get("channel", "ALPEZ_APP"),
                 "referencia_pago": ped.get("pay_ref", ""),
+                "geo_destino": ped.get("geo_destino"),
                 "items": ped.get("items", []),
                 "estado_entrega": "ASIGNADO_A_CAMION"
             })

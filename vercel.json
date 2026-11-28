@@ -15,6 +15,9 @@
           "icon-192.png",
           "icon-512.png",
           "alpez_tienda_consumidor.html",
+          "alpez_app_carga.html",
+          "alpez_app_despacho.html",
+          "alpez_app_ruta.html",
           "manifest-tienda.json"
         ]
       }

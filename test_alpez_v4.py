@@ -111,6 +111,99 @@ def main():
         estado, desconocido = pedir(base, "/api/v1/alpez/tienda/referido/NO-EXISTE")
         validar("un código inventado no atribuye venta", desconocido["valido"] is False)
 
+        print("Apps por rol")
+        for ruta, marca in (("/carga", b"Productos, costos y precios"),
+                            ("/despacho", b"Pedidos aprobados"),
+                            ("/ruta", b"Hoja de ruta")):
+            estado, pagina = pedir(base, ruta)
+            validar(f"GET {ruta}", estado == 200 and marca in pagina)
+
+        estado, apps = pedir(base, "/api/v1/alpez/apps")
+        claves = {a["clave"]: a for a in apps["apps"]}
+        validar("cuatro apps repartidas", set(claves) == {"carga", "despacho", "ruta", "tienda"})
+        validar("cada app de equipo lleva su token en el link",
+                all("t=" in claves[k]["enlace"] for k in ("carga", "despacho", "ruta")))
+        validar("los links usan el dominio real", all(a["enlace"].startswith(base) for a in apps["apps"]))
+        validar("la tienda se comparte sin token", "t=" not in claves["tienda"]["enlace"])
+
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo")
+        validar("sin token no se abren los costos", estado == 401)
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo",
+                          cabeceras={"X-Alpez-Token": claves["despacho"]["token"]})
+        validar("un rol no entra con el token de otro", estado == 401)
+
+        cab_carga = {"X-Alpez-Token": claves["carga"]["token"]}
+        estado, cat_carga = pedir(base, "/api/v1/alpez/apps/carga/catalogo", cabeceras=cab_carga)
+        validar("el encargado de carga ve costos y stock",
+                estado == 200 and cat_carga["productos"][0]["costo"] > 0)
+        estado, editado = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                               {"stock": 44}, cabeceras=cab_carga)
+        validar("sube el stock del producto", estado == 200 and editado["producto"]["stock"] == 44)
+        estado, nuevo = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
+                              {"nombre": "Sardinas Alpez 170g", "costo": 9.60, "unidades_bulto": 24,
+                               "stock": 12, "peso_kg": 4.5, "pasillo": "P7-C"}, cabeceras=cab_carga)
+        validar("carga un producto nuevo", estado == 200 and nuevo["producto"]["sku"], str(nuevo)[:160])
+        estado, oculto = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
+                               {"nombre": "Prueba interna NOB", "costo": 5, "unidades_bulto": 6,
+                                "stock": 1, "peso_kg": 3, "pasillo": "P9-Z", "publicado": False},
+                               cabeceras=cab_carga)
+        estado, cat_tienda = pedir(base, "/api/v1/alpez/tienda/catalog")
+        skus = {p["sku"] for p in cat_tienda["products"]}
+        validar("lo publicado llega a la tienda", nuevo["producto"]["sku"] in skus)
+        validar("lo desmarcado no se publica", oculto["producto"]["sku"] not in skus)
+
+        pedido_app = {
+            "customer_name": "Jesús Bracho",
+            "customer_phone": "0424-5556677",
+            "customer_address": "Av. 5 con calle 79, Santa Rita",
+            "zone": "MARACAIBO_NORTE",
+            "payment_method": "PAGO_MOVIL_INTERBANCARIO",
+            "bank_code": "0102",
+            "pay_ref": "APPS-9001",
+            "idempotency_key": "clave-apps-1",
+            "geo": {"lat": 10.6693, "lon": -71.6050},
+            "items": [{"sku": "ACE-VEG-1L", "qty": 5}],
+        }
+        estado, creado_app = pedir(base, "/api/v1/alpez/tienda/orders", "POST", pedido_app)
+        validar("pedido de la prueba creado", estado == 200, str(creado_app)[:200])
+        orden_app = creado_app.get("order_id", "")
+
+        cab_despacho = {"X-Alpez-Token": claves["despacho"]["token"]}
+        estado, cola = pedir(base, "/api/v1/alpez/apps/despacho/cola", cabeceras=cab_despacho)
+        norte = next(r for r in cola["rutas"] if r["route_id"] == "RUTA-NORTE")
+        validar("despacho ve el pedido en su ruta", norte["total_pedidos"] >= 1)
+        estado, manifiesto = pedir(base, "/api/v1/alpez/apps/despacho/manifiestos", "POST",
+                                   {"route_id": "RUTA-NORTE"}, cabeceras=cab_despacho)
+        validar("despacho arma el manifiesto", estado == 200 and manifiesto["manifest_id"], str(manifiesto)[:160])
+        manifest_id = manifiesto.get("manifest_id", "")
+        estado, asignado = pedir(base, f"/api/v1/alpez/apps/despacho/manifiestos/{manifest_id}/chofer", "POST",
+                                 {"chofer": "Ramón Villalobos", "telefono": "0414-6001122"},
+                                 cabeceras=cab_despacho)
+        validar("despacho asigna chofer y teléfono",
+                estado == 200 and asignado["manifiesto"]["chofer_telefono"] == "0414-6001122")
+
+        cab_ruta = {"X-Alpez-Token": claves["ruta"]["token"]}
+        estado, hojas = pedir(base, "/api/v1/alpez/apps/ruta/manifiestos", cabeceras=cab_ruta)
+        validar("el chofer ve su manifiesto", estado == 200 and any(m["manifest_id"] == manifest_id for m in hojas["manifiestos"]))
+        estado, hoja = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}", cabeceras=cab_ruta)
+        validar("la hoja de ruta trae dirección y teléfono",
+                estado == 200 and any(p["order_id"] == orden_app and p["direccion"] for p in hoja["paradas"]))
+        estado, posicion = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/posicion", "POST",
+                                 {"lat": 10.6540, "lon": -71.6400}, cabeceras=cab_ruta)
+        validar("el chofer comparte su ubicación", estado == 200 and posicion["posicion"]["lat"] == 10.654)
+
+        estado, seguimiento = pedir(base, f"/api/v1/alpez/tienda/orders/{orden_app}?phone=04245556677")
+        validar("el cliente ve el estado del camión", seguimiento["seguimiento"]["asignado"] is True)
+        validar("el cliente ve la placa del camión", seguimiento["seguimiento"]["placa"])
+        mapa = seguimiento["seguimiento"]["posicion"].get("mapa", "")
+        validar("el cliente recibe el link del mapa", mapa.startswith("https://www.openstreetmap.org"))
+        validar("el mapa no expone el costo del producto", "costo" not in json.dumps(seguimiento))
+        validar("el seguimiento trae la distancia", seguimiento["seguimiento"]["posicion"].get("distancia_km", 0) > 0)
+
+        estado, novedad = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/entregar/{orden_app}", "POST",
+                                {"nota": "Entregado en la puerta"}, cabeceras=cab_ruta)
+        validar("el chofer marca la entrega", estado == 200 and novedad["status"] == "ENTREGADO")
+
         print("Pedido del consumidor")
         pedido = {
             "customer_name": "Yulimar Chacín",
@@ -189,7 +282,9 @@ def main():
         })
         validar("pedido del mayor creado", estado == 200 and mayor["status"].startswith("APPROVED"), str(mayor)[:200])
         estado, catalogo_mayor = pedir(base, "/api/v1/alpez/catalog")
-        validar("catálogo del mayor responde", estado == 200 and len(catalogo_mayor["products"]) == 4)
+        validar("catálogo del mayor responde", estado == 200 and len(catalogo_mayor["products"]) >= 4)
+        validar("el mayor no ve lo que carga no publicó",
+                "PRUEBA-INTERNA" not in {p["sku"] for p in catalogo_mayor["products"]})
 
         print("Caja y auditoría")
         estado, metodos = pedir(base, "/api/v1/alpez/payments/venezuela-methods")

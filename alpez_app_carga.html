@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#E4572E" />
+<title>Alpez Carga · productos y precios</title>
+<style>
+  :root {
+    --bg: #FFF7F0; --card: #FFFFFF; --text: #20222B; --muted: #71727A;
+    --accent: #E4572E; --accent-dark: #C2431F; --line: #EADFD6; --ok: #1F7A57; --warn: #B45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--accent); color: #fff; padding: 16px 18px 18px; }
+  .marca { display: flex; gap: 10px; align-items: center; }
+  .logo { width: 38px; height: 38px; border-radius: 12px; background: #fff; color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 1.2rem; }
+  h1 { font-size: 1.15rem; margin: 0; letter-spacing: .2px; }
+  .sub { font-size: .78rem; opacity: .9; margin-top: 2px; }
+  main { padding: 14px; max-width: 780px; margin: 0 auto 90px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: .98rem; margin: 0 0 4px; }
+  .hint { color: var(--muted); font-size: .76rem; margin: 0 0 10px; line-height: 1.4; }
+  .fila { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  label { font-size: .72rem; color: var(--muted); display: block; margin-bottom: 3px; text-transform: uppercase; letter-spacing: .3px; }
+  input, select { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #FFFDFB; color: var(--text); font-size: .92rem; }
+  input:focus, select:focus { outline: 2px solid #F6C6B4; }
+  .btn { width: 100%; padding: 12px; border: 0; border-radius: 11px; background: var(--accent); color: #fff; font-weight: 700; font-size: .9rem; margin-top: 10px; }
+  .btn.sec { background: #FFF1EA; color: var(--accent-dark); border: 1px solid #F3C9B8; }
+  .btn:disabled { opacity: .55; }
+  .precios { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 10px; font-size: .78rem; color: var(--muted); }
+  .precios b { color: var(--text); }
+  .chip { display: inline-block; font-size: .68rem; padding: 3px 8px; border-radius: 999px; background: #F3ECE6; color: var(--muted); letter-spacing: .3px; }
+  .chip.ok { background: #E7F4EE; color: var(--ok); }
+  .chip.warn { background: #FDF1E0; color: var(--warn); }
+  .aviso { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #20222B; color: #fff; padding: 12px 14px; border-radius: 12px; font-size: .82rem; display: none; }
+  .aviso.error { background: #8C2D19; }
+  .interruptor { display: flex; align-items: center; gap: 8px; margin-top: 8px; font-size: .8rem; color: var(--muted); }
+  .interruptor input { width: auto; }
+  .sku { font-family: ui-monospace, Menlo, monospace; font-size: .72rem; color: var(--muted); }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <div class="logo">A</div>
+    <div>
+      <h1>Alpez Carga</h1>
+      <div class="sub">Productos, costos y precios · Distribuidora Alpez C.A.</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Agregar producto</h2>
+    <p class="hint">El precio se calcula solo desde el costo: 24% al detal, 17% al mayor y 14% VIP. Tú cargas el costo, no el precio.</p>
+    <div class="fila">
+      <div><label>Nombre</label><input id="n-nombre" placeholder="Café molido 500g" /></div>
+      <div><label>Costo del bulto (USD)</label><input id="n-costo" type="number" step="0.01" min="0" placeholder="18.40" /></div>
+      <div><label>Unidades por bulto</label><input id="n-unidades" type="number" min="1" placeholder="12" /></div>
+      <div><label>Bultos en almacén</label><input id="n-stock" type="number" min="0" placeholder="30" /></div>
+      <div><label>Peso del bulto (kg)</label><input id="n-peso" type="number" step="0.1" min="0" placeholder="6" /></div>
+      <div><label>Pasillo</label><input id="n-pasillo" placeholder="P4-A" /></div>
+    </div>
+    <button class="btn" id="b-agregar">Agregar al catálogo</button>
+  </div>
+
+  <div id="lista"></div>
+</main>
+
+<div class="aviso" id="aviso"></div>
+
+<script>
+const parametros = new URLSearchParams(location.search);
+if (parametros.get("t")) localStorage.setItem("alpez_token_carga", parametros.get("t"));
+const token = localStorage.getItem("alpez_token_carga") || "";
+const estado = { productos: [], tasa: 0 };
+
+const usd = (n) => "$" + Number(n || 0).toFixed(2);
+const bs = (n) => "Bs. " + Number(n || 0).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
+function avisar(texto, error) {
+  const caja = document.getElementById("aviso");
+  caja.textContent = texto;
+  caja.className = "aviso" + (error ? " error" : "");
+  caja.style.display = "block";
+  clearTimeout(avisar.temporizador);
+  avisar.temporizador = setTimeout(() => { caja.style.display = "none"; }, 4000);
+}
+
+async function api(ruta, opciones = {}) {
+  const res = await fetch(ruta, {
+    ...opciones,
+    headers: { "Content-Type": "application/json", "X-Alpez-Token": token, ...(opciones.headers || {}) },
+  });
+  let datos = {};
+  try { datos = await res.json(); } catch (e) { datos = {}; }
+  if (!res.ok) throw new Error(datos.detail || ("Error " + res.status));
+  return datos;
+}
+
+function pintar() {
+  document.getElementById("lista").innerHTML = estado.productos.map((p) => `
+    <div class="card">
+      <span class="chip ${p.publicado ? "ok" : "warn"}">${p.publicado ? "PUBLICADO" : "OCULTO EN TIENDA"}</span>
+      <h2 style="margin-top:8px">${p.nombre}</h2>
+      <div class="sku">${p.sku} · ${p.nob_code} · pasillo ${p.pasillo}</div>
+      <div class="fila" style="margin-top:10px">
+        <div><label>Costo bulto USD</label><input type="number" step="0.01" min="0" data-campo="costo" data-sku="${p.sku}" value="${p.costo}" /></div>
+        <div><label>Bultos</label><input type="number" min="0" data-campo="stock" data-sku="${p.sku}" value="${p.stock}" /></div>
+        <div><label>Unidades por bulto</label><input type="number" min="1" data-campo="unidades_bulto" data-sku="${p.sku}" value="${p.unidades_bulto}" /></div>
+        <div><label>Pasillo</label><input type="text" data-campo="pasillo" data-sku="${p.sku}" value="${p.pasillo}" /></div>
+      </div>
+      <label class="interruptor">
+        <input type="checkbox" data-campo="publicado" data-sku="${p.sku}" ${p.publicado ? "checked" : ""} />
+        Se vende en la tienda
+      </label>
+      <div class="precios">
+        <span>Detal <b>${usd(p.precio_detal)}</b></span>
+        <span>Mayor <b>${usd(p.precio_mayor)}</b></span>
+        <span>VIP <b>${usd(p.precio_vip)}</b></span>
+        <span>Unidad tienda <b>${usd(p.precio_unidad)}</b></span>
+        <span>Detal Bs <b>${bs(p.precio_detal_ves)}</b></span>
+        <span>Quedan <b>${p.disponible_unidades}</b> unidades</span>
+      </div>
+      <button class="btn" onclick="guardar('${p.sku}')">Guardar ${p.sku}</button>
+    </div>`).join("");
+}
+
+async function cargar() {
+  try {
+    const datos = await api("/api/v1/alpez/apps/carga/catalogo");
+    estado.productos = datos.productos;
+    estado.tasa = datos.tasa;
+    pintar();
+  } catch (e) {
+    document.getElementById("lista").innerHTML = `<div class="card"><h2>No se pudo abrir la app</h2><p class="hint">${e.message}</p></div>`;
+  }
+}
+
+async function guardar(sku) {
+  const cambios = {};
+  document.querySelectorAll(`[data-sku="${sku}"]`).forEach((campo) => {
+    const clave = campo.dataset.campo;
+    if (campo.type === "checkbox") cambios[clave] = campo.checked;
+    else if (campo.type === "number") cambios[clave] = Number(campo.value);
+    else cambios[clave] = campo.value;
+  });
+  try {
+    const datos = await api(`/api/v1/alpez/apps/carga/productos/${sku}`, {
+      method: "PATCH",
+      body: JSON.stringify(cambios),
+    });
+    const indice = estado.productos.findIndex((p) => p.sku === sku);
+    estado.productos[indice] = datos.producto;
+    pintar();
+    avisar(`${sku} guardado. Se sincronizó con el Sistema NOB.`);
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+document.getElementById("b-agregar").addEventListener("click", async () => {
+  const cuerpo = {
+    nombre: document.getElementById("n-nombre").value.trim(),
+    costo: Number(document.getElementById("n-costo").value || 0),
+    unidades_bulto: Number(document.getElementById("n-unidades").value || 0),
+    stock: Number(document.getElementById("n-stock").value || 0),
+    peso_kg: Number(document.getElementById("n-peso").value || 0),
+    pasillo: document.getElementById("n-pasillo").value.trim() || "P1-A",
+  };
+  if (!cuerpo.nombre || cuerpo.costo <= 0 || cuerpo.unidades_bulto < 1) {
+    avisar("Falta el nombre, el costo o las unidades del bulto.", true);
+    return;
+  }
+  try {
+    const datos = await api("/api/v1/alpez/apps/carga/productos", { method: "POST", body: JSON.stringify(cuerpo) });
+    estado.productos.push(datos.producto);
+    pintar();
+    ["n-nombre", "n-costo", "n-unidades", "n-stock", "n-peso", "n-pasillo"].forEach((id) => { document.getElementById(id).value = ""; });
+    avisar(`${datos.producto.nombre} entró al catálogo como ${datos.producto.sku}.`);
+  } catch (e) {
+    avisar(e.message, true);
+  }
+});
+
+cargar();
+</script>
+</body>
+</html>

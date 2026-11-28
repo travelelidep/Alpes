@@ -1,0 +1,217 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#E4572E" />
+<title>Alpez Despacho · manifiestos y camiones</title>
+<style>
+  :root {
+    --bg: #FFF7F0; --card: #FFFFFF; --text: #20222B; --muted: #71727A;
+    --accent: #E4572E; --accent-dark: #C2431F; --line: #EADFD6; --ok: #1F7A57; --warn: #B45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--accent); color: #fff; padding: 16px 18px 18px; }
+  .marca { display: flex; gap: 10px; align-items: center; }
+  .logo { width: 38px; height: 38px; border-radius: 12px; background: #fff; color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 1.2rem; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  .sub { font-size: .78rem; opacity: .9; margin-top: 2px; }
+  main { padding: 14px; max-width: 780px; margin: 0 auto 90px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: .98rem; margin: 0 0 2px; }
+  .card h3 { font-size: .88rem; margin: 12px 0 6px; }
+  .hint { color: var(--muted); font-size: .76rem; margin: 0 0 8px; line-height: 1.4; }
+  .fila { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+  label { font-size: .7rem; color: var(--muted); display: block; margin-bottom: 3px; text-transform: uppercase; }
+  input { width: 100%; padding: 10px; border-radius: 10px; border: 1px solid var(--line); background: #FFFDFB; font-size: .9rem; color: var(--text); }
+  .btn { width: 100%; padding: 12px; border: 0; border-radius: 11px; background: var(--accent); color: #fff; font-weight: 700; font-size: .88rem; margin-top: 10px; }
+  .btn.sec { background: #FFF1EA; color: var(--accent-dark); border: 1px solid #F3C9B8; }
+  .btn.mini { width: auto; padding: 8px 12px; font-size: .76rem; margin: 0; }
+  .pedido { border: 1px dashed var(--line); border-radius: 10px; padding: 9px 10px; margin-top: 8px; font-size: .8rem; }
+  .pedido b { font-size: .85rem; }
+  .chip { display: inline-block; font-size: .66rem; padding: 3px 8px; border-radius: 999px; background: #F3ECE6; color: var(--muted); letter-spacing: .3px; }
+  .chip.ok { background: #E7F4EE; color: var(--ok); }
+  .chip.warn { background: #FDF1E0; color: var(--warn); }
+  .aviso { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #20222B; color: #fff; padding: 12px 14px; border-radius: 12px; font-size: .82rem; display: none; }
+  .aviso.error { background: #8C2D19; }
+  .parada { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; font-size: .78rem; }
+  .parada:first-child { border-top: 0; }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <div class="logo">A</div>
+    <div>
+      <h1>Alpez Despacho</h1>
+      <div class="sub">Pedidos aprobados → manifiesto → camión</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Pedidos esperando camión</h2>
+    <p class="hint">Cada pedido ya pasó por caja y administración. Aquí solo se arma la carga por ruta.</p>
+    <div id="rutas"></div>
+  </div>
+
+  <div class="card">
+    <h2>Manifiestos del día</h2>
+    <p class="hint">Asigna chofer y placa. El chofer abre su app y desde ahí comparte la ubicación con el cliente.</p>
+    <div id="manifiestos"></div>
+  </div>
+</main>
+
+<div class="aviso" id="aviso"></div>
+
+<script>
+const parametros = new URLSearchParams(location.search);
+if (parametros.get("t")) localStorage.setItem("alpez_token_despacho", parametros.get("t"));
+const token = localStorage.getItem("alpez_token_despacho") || "";
+const estado = { rutas: [], manifiestos: [], abierto: null };
+
+const usd = (n) => "$" + Number(n || 0).toFixed(2);
+
+function avisar(texto, error) {
+  const caja = document.getElementById("aviso");
+  caja.textContent = texto;
+  caja.className = "aviso" + (error ? " error" : "");
+  caja.style.display = "block";
+  clearTimeout(avisar.temporizador);
+  avisar.temporizador = setTimeout(() => { caja.style.display = "none"; }, 4500);
+}
+
+async function api(ruta, opciones = {}) {
+  const res = await fetch(ruta, {
+    ...opciones,
+    headers: { "Content-Type": "application/json", "X-Alpez-Token": token, ...(opciones.headers || {}) },
+  });
+  let datos = {};
+  try { datos = await res.json(); } catch (e) { datos = {}; }
+  if (!res.ok) throw new Error(datos.detail || ("Error " + res.status));
+  return datos;
+}
+
+function pintarRutas() {
+  document.getElementById("rutas").innerHTML = estado.rutas.map((r) => `
+    <div class="pedido">
+      <b>${r.route_id}</b> · ${r.zona}<br>
+      <span class="chip ${r.total_pedidos ? "ok" : "warn"}">${r.total_pedidos} pedido(s)</span>
+      <span class="chip">${usd(r.total_usd)}</span>
+      ${r.pedidos.map((p) => `
+        <div style="margin-top:6px;color:var(--muted)">
+          ${p.order_id} · ${p.cliente} · ${p.canal}<br>${p.direccion || ""}
+        </div>`).join("")}
+      ${r.total_pedidos ? `<button class="btn mini" style="margin-top:8px" onclick="crearManifiesto('${r.route_id}')">Generar manifiesto</button>` : ""}
+    </div>`).join("");
+}
+
+function pintarManifiestos() {
+  document.getElementById("manifiestos").innerHTML = estado.manifiestos.map((m) => `
+    <div class="pedido">
+      <b>${m.manifest_id}</b> · ${m.route_id}<br>
+      <span class="chip ${m.resumen.estado === "COMPLETO" ? "ok" : ""}">${m.resumen.entregadas}/${m.resumen.total} entregados</span>
+      <span class="chip">${m.nob_guia || "sin guía"}</span>
+      <div style="margin-top:8px">
+        <div class="fila">
+          <div><label>Chofer</label><input id="ch-${m.manifest_id}" value="${m.chofer || ""}" /></div>
+          <div><label>Teléfono</label><input id="ct-${m.manifest_id}" value="${m.chofer_telefono || ""}" /></div>
+          <div><label>Placa</label><input id="cp-${m.manifest_id}" value="${m.vehiculo_placa || ""}" /></div>
+        </div>
+        <button class="btn mini" style="margin-top:8px" onclick="asignar('${m.manifest_id}')">Guardar chofer</button>
+        <button class="btn mini sec" style="margin-top:8px" onclick="ver('${m.manifest_id}')">Ver paradas</button>
+      </div>
+      <div id="paradas-${m.manifest_id}"></div>
+    </div>`).join("") || `<p class="hint">Todavía no hay manifiestos. Genera uno desde la ruta que tenga pedidos.</p>`;
+}
+
+async function cargar() {
+  try {
+    const datos = await api("/api/v1/alpez/apps/despacho/cola");
+    estado.rutas = datos.rutas;
+    estado.manifiestos = datos.manifiestos;
+    pintarRutas();
+    pintarManifiestos();
+  } catch (e) {
+    document.getElementById("rutas").innerHTML = `<p class="hint">${e.message}</p>`;
+  }
+}
+
+async function crearManifiesto(routeId) {
+  try {
+    const manifest = await api("/api/v1/alpez/apps/despacho/manifiestos", {
+      method: "POST", body: JSON.stringify({ route_id: routeId }),
+    });
+    avisar(`Manifiesto ${manifest.manifest_id} con guía ${manifest.nob_guia_despacho}.`);
+    cargar();
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+async function asignar(manifestId) {
+  const cuerpo = {
+    chofer: document.getElementById(`ch-${manifestId}`).value,
+    telefono: document.getElementById(`ct-${manifestId}`).value,
+    placa: document.getElementById(`cp-${manifestId}`).value,
+  };
+  try {
+    await api(`/api/v1/alpez/apps/despacho/manifiestos/${manifestId}/chofer`, {
+      method: "POST", body: JSON.stringify(cuerpo),
+    });
+    avisar("Chofer asignado. El cliente verá su nombre en el rastreo.");
+    cargar();
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+async function ver(manifestId) {
+  const caja = document.getElementById(`paradas-${manifestId}`);
+  if (caja.dataset.abierto === "1") { caja.innerHTML = ""; caja.dataset.abierto = "0"; return; }
+  try {
+    const m = await api(`/api/v1/alpez/apps/despacho/manifiestos/${manifestId}`);
+    caja.dataset.abierto = "1";
+    caja.innerHTML =
+      m.hoja_picking_almacen.map((p) => `
+        <div class="parada">
+          <span><b>${p.pasillo}</b> · ${p.producto}<br>
+          ${p.total_bultos_retirar ? p.total_bultos_retirar + " bulto(s) " : ""}${p.total_unidades_sueltas ? p.total_unidades_sueltas + " unidad(es) suelta(s)" : ""}</span>
+        </div>`).join("") +
+      "<h3>Paradas</h3>" +
+      m.hoja_ruta_paradas.map((p) => `
+        <div class="parada">
+          <span>#${p.orden_parada} ${p.cliente}<br><span style="color:var(--muted)">${p.direccion}</span></span>
+          ${p.estado_entrega === "ENTREGADO"
+            ? `<span class="chip ok">ENTREGADO</span>`
+            : `<button class="btn mini" onclick="entregar('${manifestId}','${p.order_id}')">Entregar</button>`}
+        </div>`).join("");
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+async function entregar(manifestId, orderId) {
+  const receptor = prompt("¿Quién recibió el pedido?", "");
+  if (receptor === null) return;
+  try {
+    await api(`/api/v1/alpez/apps/despacho/manifiestos/${manifestId}/entregar/${orderId}`, {
+      method: "POST", body: JSON.stringify({ receptor: receptor.trim() }),
+    });
+    avisar(`${orderId} marcado como entregado.`);
+    await ver(manifestId);
+    await ver(manifestId);
+    cargar();
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+cargar();
+setInterval(cargar, 30000);
+</script>
+</body>
+</html>

@@ -1,6 +1,9 @@
 import asyncio
 import os
+import re
+import secrets
 import time
+import unicodedata
 import uuid
 from datetime import datetime
 from pathlib import Path
@@ -8,6 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
+from typing import Optional
 from starlette.concurrency import run_in_threadpool
 from typing import List
 from alpez_app_system_v4_agents_orchestrator import (
@@ -16,6 +20,8 @@ from alpez_app_system_v4_agents_orchestrator import (
     AgenteAdministracion,
     AgenteTiendaConsumidor,
     AgenteReferidos,
+    AgenteApps,
+    AgenteRastreo,
     AgentePosteo,
     AgenteComprasAlpez,
     AgenteAnalistaPosteoRutas,
@@ -41,6 +47,10 @@ caja_agent = AgenteCajaArqueoMultiTienda(sec)
 auditor_agent = AgenteCuentasBancariasAuditor()
 tienda_agent = AgenteTiendaConsumidor()
 referidos_agent = AgenteReferidos()
+apps_agent = AgenteApps()
+rastreo_agent = AgenteRastreo()
+APPS_SECRETO = secrets.token_hex(24)
+POSICIONES = {}
 
 APPROVED_DISPATCH_QUEUE = []
 GENERATED_MANIFESTS = []
@@ -50,6 +60,11 @@ MANIFEST_PATH = Path(__file__).with_name("manifest.json")
 SW_PATH = Path(__file__).with_name("sw.js")
 TIENDA_PATH = Path(__file__).with_name("alpez_tienda_consumidor.html")
 MANIFEST_TIENDA_PATH = Path(__file__).with_name("manifest-tienda.json")
+PAGINAS_APP = {
+    "carga": Path(__file__).with_name("alpez_app_carga.html"),
+    "despacho": Path(__file__).with_name("alpez_app_despacho.html"),
+    "ruta": Path(__file__).with_name("alpez_app_ruta.html"),
+}
 ICONS = {
     "icon-192.png": Path(__file__).with_name("icon-192.png"),
     "icon-512.png": Path(__file__).with_name("icon-512.png"),
@@ -78,10 +93,17 @@ def _capture_state():
         "manifests": GENERATED_MANIFESTS,
         "nob_documentos": nob.documentos_creados,
         "inventario_nob": nob.inventario_nob,
+        "posiciones": POSICIONES,
+        "apps_secreto": APPS_SECRETO,
     }
 
 
 def _restore_state(snapshot):
+    global APPS_SECRETO
+    if snapshot.get("apps_secreto"):
+        APPS_SECRETO = snapshot["apps_secreto"]
+    POSICIONES.clear()
+    POSICIONES.update(snapshot.get("posiciones") or {})
     sec.chain[:] = snapshot.get("ledger_chain", sec.chain)
     sec.alertas_seguridad[:] = snapshot.get("ledger_alerts", sec.alertas_seguridad)
     caja_agent.cajas = snapshot.get("cajas", caja_agent.cajas)
@@ -183,6 +205,11 @@ def get_app_config():
         "min_delivery_order_usd": MIN_DELIVERY_ORDER_USD,
     }
 
+class TiendaGeoIn(BaseModel):
+    lat: float
+    lon: float
+
+
 class TiendaItemIn(BaseModel):
     sku: str
     qty: int
@@ -198,9 +225,170 @@ class TiendaOrderIn(BaseModel):
     note: str = ""
     idempotency_key: str = ""
     referral_code: str = ""
+    geo: Optional[TiendaGeoIn] = None
     items: List[TiendaItemIn]
 
+class CargaProductoPatch(BaseModel):
+    costo: Optional[float] = None
+    stock: Optional[int] = None
+    unidades_bulto: Optional[int] = None
+    pasillo: Optional[str] = None
+    reorder: Optional[int] = None
+    publicado: Optional[bool] = None
+
+
+class CargaProductoNuevo(BaseModel):
+    nombre: str
+    costo: float
+    unidades_bulto: int
+    stock: int = 0
+    peso_kg: float = 0.0
+    pasillo: str = "P1-A"
+    reorder: int = 20
+    publicado: bool = True
+
+
+class ManifiestoIn(BaseModel):
+    route_id: str
+
+
+class ChoferIn(BaseModel):
+    chofer: str
+    telefono: str = ""
+    placa: str = ""
+
+
+class PosicionIn(BaseModel):
+    lat: float
+    lon: float
+    precision: float = 0.0
+
+
+class EntregaIn(BaseModel):
+    receptor: str = ""
+    nota: str = ""
+
+
+class NovedadIn(BaseModel):
+    motivo: str
+
+
 METODOS_PAGO_CONTRA_ENTREGA = {"EFECTIVO_USD", "EFECTIVO_VES"}
+
+
+def _exigir_app(request: Request, rol: str) -> None:
+    """El link trae el rol firmado; sin eso la app no abre."""
+    token = request.headers.get("x-alpez-token") or request.query_params.get("t", "")
+    if not apps_agent.validar(token, APPS_SECRETO, rol):
+        raise HTTPException(
+            status_code=401,
+            detail="Este link no sirve para esta app o venció. Pídele uno nuevo a Alpez Distribuidora.",
+        )
+
+
+def _folio_nob() -> str:
+    usados = {d.get("nob_code") for d in nob.inventario_nob.values()}
+    numero = 1
+    while f"NOB-{numero:03d}" in usados:
+        numero += 1
+    return f"NOB-{numero:03d}"
+
+
+def _sku_libre(nombre: str) -> str:
+    limpio = unicodedata.normalize("NFKD", nombre).encode("ascii", "ignore").decode().upper()
+    palabras = re.findall(r"[A-Z0-9]+", limpio)[:2]
+    base = "-".join(palabras)[:16] or "PROD"
+    candidato, n = base, 2
+    while candidato in nob.inventario_nob:
+        candidato = f"{base}-{n}"
+        n += 1
+    return candidato
+
+
+def _fila_carga(sku: str, data: dict) -> dict:
+    tasa = nob.tasa_bcv_operativa
+    unidades = data["unidades_bulto"]
+    precio_unidad = round(data["costo"] * tienda_agent.MARGEN_DETAL / unidades, 2)
+    return {
+        "sku": sku,
+        "nombre": data["nombre"],
+        "nob_code": data["nob_code"],
+        "pasillo": data["pasillo"],
+        "costo": data["costo"],
+        "stock": data["stock"],
+        "reorder": data["reorder"],
+        "unidades_bulto": unidades,
+        "unidades_vendidas": data.get("unidades_vendidas", 0),
+        "disponible_unidades": tienda_agent.unidades_disponibles(nob, sku),
+        "peso_kg": data["peso_kg"],
+        "publicado": data.get("publicado", True),
+        "precio_detal": round(data["costo"] * 1.24, 2),
+        "precio_mayor": round(data["costo"] * 1.17, 2),
+        "precio_vip": round(data["costo"] * 1.14, 2),
+        "precio_detal_ves": round(data["costo"] * 1.24 * tasa, 2),
+        "precio_unidad": precio_unidad,
+    }
+
+
+def _generar_manifiesto(route_id: str):
+    ruta_cfg = next((r for r in ALPEZ_ROUTES if r["route_id"] == route_id), None)
+    pedidos_ruta = [p for p in APPROVED_DISPATCH_QUEUE if p["route_id"] == route_id]
+    ruta_info = {"route_id": route_id, **(ruta_cfg or DEFAULT_ROUTE_INFO)}
+    ruta_info.setdefault("dispatcher_phone", DEFAULT_ROUTE_INFO["dispatcher_phone"])
+    ruta_info.setdefault("vehicle_plate", DEFAULT_ROUTE_INFO["vehicle_plate"])
+    ruta_info["zone_name"] = (ruta_cfg or DEFAULT_ROUTE_INFO)["zone_name"]
+
+    manifest = distribucion_agent.generar_orden_despacho_encargado(nob, ruta_info, pedidos_ruta)
+    if manifest.get("manifest_id"):
+        for pedido in pedidos_ruta:
+            pedido["dispatch_manifest_id"] = manifest["manifest_id"]
+            APPROVED_DISPATCH_QUEUE.remove(pedido)
+        manifest.setdefault("chofer_telefono", "")
+        manifest["estado"] = "ARMADO"
+        GENERATED_MANIFESTS.append(manifest)
+    return manifest
+
+
+def _manifest(manifest_id: str):
+    for manifest in GENERATED_MANIFESTS:
+        if manifest.get("manifest_id") == manifest_id:
+            return manifest
+    return None
+
+
+def _marcar_entrega(manifest_id: str, order_id: str, receptor: str = "", nota: str = "") -> dict:
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    for parada in manifest.get("hoja_ruta_paradas", []):
+        if parada["order_id"] != order_id:
+            continue
+        parada["estado_entrega"] = "ENTREGADO"
+        parada["entregado_en"] = datetime.utcnow().isoformat()
+        parada["receptor"] = receptor
+        parada["nota_entrega"] = nota
+        sec.registrar_evento_blindado({
+            "evento": "ENTREGA_CONFIRMADA",
+            "manifest_id": manifest_id,
+            "order_id": order_id,
+            "receptor": receptor,
+            "timestamp": datetime.utcnow().isoformat(),
+        })
+        return {"status": "ENTREGADO", "order_id": order_id, "manifest_id": manifest_id,
+                "parada": parada, "resumen": _resumen_manifiesto(manifest)}
+    raise HTTPException(status_code=404, detail="Pedido no encontrado en ese manifiesto.")
+
+
+def _resumen_manifiesto(manifest: dict) -> dict:
+    paradas = manifest.get("hoja_ruta_paradas", [])
+    entregadas = [p for p in paradas if p.get("estado_entrega") == "ENTREGADO"]
+    pendientes = [p for p in paradas if p.get("estado_entrega") != "ENTREGADO"]
+    return {
+        "total": len(paradas),
+        "entregadas": len(entregadas),
+        "pendientes": len(pendientes),
+        "estado": "COMPLETO" if paradas and not pendientes else manifest.get("estado", "ARMADO"),
+    }
 
 
 def _pedido_por_id(order_id: str):
@@ -377,6 +565,7 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
         "items": preciado["items"],
         "created_at": datetime.utcnow().isoformat(),
         "idempotency_key": payload.idempotency_key.strip(),
+        "geo_destino": {"lat": payload.geo.lat, "lon": payload.geo.lon} if payload.geo else None,
         "referral_code": referido["codigo"] if referido else "",
         "referral_nombre": referido["nombre"] if referido else "",
         "estado_cobro": "PENDIENTE_VERIFICACION",
@@ -437,19 +626,31 @@ def consumer_track_order(order_id: str, phone: str = ""):
             for item in pedido.get("items", [])
         ],
         "nob_factura": pedido.get("nob_doc_number") or pedido.get("nob_factura"),
+        "seguimiento": _seguimiento_cliente(pedido),
+    }
+
+
+def _seguimiento_cliente(pedido: dict) -> dict:
+    """Lo que el comprador puede ver del camión: quién lleva el pedido y por dónde va."""
+    manifest = _manifiesto_del_pedido(pedido)
+    if manifest is None:
+        return {"asignado": False, "detalle": "En almacén, aún sin camión asignado."}
+    estado = rastreo_agent.estado(POSICIONES, manifest["manifest_id"], pedido.get("geo_destino"))
+    if estado.get("disponible"):
+        estado["mapa"] = _mapa_embed(estado["lat"], estado["lon"])
+    return {
+        "asignado": True,
+        "chofer": manifest.get("chofer"),
+        "placa": manifest.get("vehiculo_placa"),
+        "telefono_chofer": manifest.get("chofer_telefono", ""),
+        "estado_entrega": pedido.get("estado_entrega", "ASIGNADO_A_CAMION"),
+        "posicion": estado,
     }
 
 
 @app.post("/api/v1/alpez/dispatch/{manifest_id}/deliver/{order_id}")
 def mark_order_delivered(manifest_id: str, order_id: str):
-    for manifest in GENERATED_MANIFESTS:
-        if manifest.get("manifest_id") != manifest_id:
-            continue
-        for parada in manifest.get("hoja_ruta_paradas", []):
-            if parada["order_id"] == order_id:
-                parada["estado_entrega"] = "ENTREGADO"
-                return {"status": "ENTREGADO", "order_id": order_id, "manifest_id": manifest_id}
-    raise HTTPException(status_code=404, detail="Pedido no encontrado en ese manifiesto.")
+    return _marcar_entrega(manifest_id, order_id)
 
 
 @app.post("/api/v1/alpez/orders")
@@ -573,24 +774,366 @@ def get_pending_dispatch():
 
 @app.post("/api/v1/alpez/dispatch/{route_id}/generate-manifest")
 def generate_dispatch_manifest(route_id: str):
-    ruta_cfg = next((r for r in ALPEZ_ROUTES if r["route_id"] == route_id), None)
-    pedidos_ruta = [p for p in APPROVED_DISPATCH_QUEUE if p["route_id"] == route_id]
-    ruta_info = {"route_id": route_id, **(ruta_cfg or DEFAULT_ROUTE_INFO)}
-    ruta_info.setdefault("dispatcher_phone", DEFAULT_ROUTE_INFO["dispatcher_phone"])
-    ruta_info.setdefault("vehicle_plate", DEFAULT_ROUTE_INFO["vehicle_plate"])
-    ruta_info["zone_name"] = (ruta_cfg or DEFAULT_ROUTE_INFO)["zone_name"]
-
-    manifest = distribucion_agent.generar_orden_despacho_encargado(nob, ruta_info, pedidos_ruta)
-    if manifest.get("manifest_id"):
-        for pedido in pedidos_ruta:
-            pedido["dispatch_manifest_id"] = manifest["manifest_id"]
-            APPROVED_DISPATCH_QUEUE.remove(pedido)
-        GENERATED_MANIFESTS.append(manifest)
-    return manifest
+    return _generar_manifiesto(route_id)
 
 @app.get("/api/v1/alpez/audit/global")
 def audit_global():
     return auditor_agent.auditar_operacion_global(caja_agent, sec)
+
+# ---------------------------------------------------------------------------
+# Apps por rol: la app principal reparte estos links, cada uno con su token
+# ---------------------------------------------------------------------------
+
+@app.get("/api/v1/alpez/apps")
+def listar_apps(request: Request):
+    return {"apps": apps_agent.enlaces(_url_publica(request), APPS_SECRETO)}
+
+
+@app.get("/carga", include_in_schema=False)
+def serve_carga():
+    return FileResponse(PAGINAS_APP["carga"], media_type="text/html")
+
+
+@app.get("/despacho", include_in_schema=False)
+def serve_despacho():
+    return FileResponse(PAGINAS_APP["despacho"], media_type="text/html")
+
+
+@app.get("/ruta", include_in_schema=False)
+def serve_ruta():
+    return FileResponse(PAGINAS_APP["ruta"], media_type="text/html")
+
+
+@app.post("/api/v1/alpez/apps/{rol}/sesion")
+def abrir_app(rol: str, request: Request):
+    _exigir_app(request, rol)
+    meta = apps_agent.ROLES.get(rol)
+    if meta is None:
+        raise HTTPException(status_code=404, detail="Esa app no existe.")
+    return {"ok": True, "app": meta, "tasa": nob.tasa_bcv_operativa}
+
+
+# --- Alpez Carga: productos y precios -------------------------------------
+
+@app.get("/api/v1/alpez/apps/carga/catalogo")
+def carga_catalogo(request: Request):
+    _exigir_app(request, "carga")
+    return {
+        "productos": [_fila_carga(sku, data) for sku, data in nob.inventario_nob.items()],
+        "tasa": nob.tasa_bcv_operativa,
+        "publicados": sum(1 for d in nob.inventario_nob.values() if d.get("publicado", True)),
+    }
+
+
+@app.patch("/api/v1/alpez/apps/carga/productos/{sku}")
+def carga_actualizar(sku: str, payload: CargaProductoPatch, request: Request):
+    _exigir_app(request, "carga")
+    data = nob.inventario_nob.get(sku)
+    if data is None:
+        raise HTTPException(status_code=404, detail=f"El producto {sku} no existe.")
+
+    cambios = payload.model_dump(exclude_none=True)
+    if not cambios:
+        raise HTTPException(status_code=400, detail="No hay cambios que guardar.")
+    if "costo" in cambios and cambios["costo"] <= 0:
+        raise HTTPException(status_code=400, detail="El costo debe ser mayor que cero.")
+    if "stock" in cambios and cambios["stock"] < 0:
+        raise HTTPException(status_code=400, detail="El stock no puede ser negativo.")
+    if "unidades_bulto" in cambios and cambios["unidades_bulto"] < 1:
+        raise HTTPException(status_code=400, detail="El bulto debe traer al menos una unidad.")
+    if "reorder" in cambios and cambios["reorder"] < 0:
+        raise HTTPException(status_code=400, detail="El punto de reorden no puede ser negativo.")
+
+    for campo, valor in cambios.items():
+        data[campo] = valor
+    sec.registrar_evento_blindado({
+        "evento": "CAMBIO_PRODUCTO_APP_CARGA",
+        "sku": sku,
+        "cambios": cambios,
+        "timestamp": datetime.utcnow().isoformat(),
+    })
+    nob.sync_to_nob("ACTUALIZACION_PRODUCTO", {"sku": sku, "cambios": cambios})
+    return {"producto": _fila_carga(sku, data)}
+
+
+@app.post("/api/v1/alpez/apps/carga/productos")
+def carga_crear(payload: CargaProductoNuevo, request: Request):
+    _exigir_app(request, "carga")
+    if not payload.nombre.strip():
+        raise HTTPException(status_code=400, detail="El producto necesita un nombre.")
+    if payload.costo <= 0 or payload.unidades_bulto < 1:
+        raise HTTPException(status_code=400, detail="Costo y unidades por bulto deben ser mayores que cero.")
+
+    sku = _sku_libre(payload.nombre)
+    nob.inventario_nob[sku] = {
+        "nob_code": _folio_nob(),
+        "nombre": payload.nombre.strip(),
+        "pasillo": payload.pasillo.strip().upper() or "P1-A",
+        "costo": round(payload.costo, 2),
+        "stock": payload.stock,
+        "reorder": payload.reorder,
+        "peso_kg": round(payload.peso_kg, 2),
+        "unidades_bulto": payload.unidades_bulto,
+        "unidades_vendidas": 0,
+        "publicado": payload.publicado,
+    }
+    sec.registrar_evento_blindado({
+        "evento": "ALTA_PRODUCTO_APP_CARGA",
+        "sku": sku,
+        "nombre": payload.nombre,
+        "costo": payload.costo,
+        "timestamp": datetime.utcnow().isoformat(),
+    })
+    nob.sync_to_nob("ALTA_PRODUCTO", {"sku": sku, "nombre": payload.nombre})
+    return {"producto": _fila_carga(sku, nob.inventario_nob[sku])}
+
+
+# --- Alpez Despacho: manifiestos por ruta ----------------------------------
+
+@app.get("/api/v1/alpez/apps/despacho/cola")
+def despacho_cola(request: Request):
+    _exigir_app(request, "despacho")
+    rutas = []
+    for ruta in ALPEZ_ROUTES:
+        pedidos = [p for p in APPROVED_DISPATCH_QUEUE if p["route_id"] == ruta["route_id"]]
+        rutas.append({
+            "route_id": ruta["route_id"],
+            "zona": ruta["zone_name"],
+            "vendedor": ruta["vendor_name"],
+            "chofer": ruta["driver_name"],
+            "pedidos": [
+                {
+                    "order_id": p["order_id"],
+                    "cliente": p.get("customer_name"),
+                    "direccion": p.get("customer_address"),
+                    "telefono": p.get("customer_phone"),
+                    "canal": p.get("channel", "ALPEZ_APP"),
+                    "monto_usd": p.get("subtotal_usd"),
+                    "peso_kg": p.get("total_weight_kg"),
+                    "items": len(p.get("items", [])),
+                }
+                for p in pedidos
+            ],
+            "total_pedidos": len(pedidos),
+            "total_usd": round(sum(p.get("subtotal_usd", 0) for p in pedidos), 2),
+        })
+    manifiestos = [
+        {
+            "manifest_id": m["manifest_id"],
+            "route_id": m["route_id"],
+            "zona": m.get("zona_destino"),
+            "chofer": m.get("chofer"),
+            "chofer_telefono": m.get("chofer_telefono", ""),
+            "vehiculo_placa": m.get("vehiculo_placa"),
+            "nob_guia": m.get("nob_guia_despacho"),
+            "resumen": _resumen_manifiesto(m),
+            "carga": m.get("resumen_carga"),
+        }
+        for m in GENERATED_MANIFESTS
+    ]
+    return {"rutas": rutas, "manifiestos": manifiestos}
+
+
+@app.post("/api/v1/alpez/apps/despacho/manifiestos")
+def despacho_crear_manifiesto(payload: ManifiestoIn, request: Request):
+    _exigir_app(request, "despacho")
+    manifest = _generar_manifiesto(payload.route_id)
+    if manifest.get("status") == "NO_ORDERS":
+        raise HTTPException(status_code=409, detail="Esa ruta no tiene pedidos aprobados esperando camión.")
+    return manifest
+
+
+@app.get("/api/v1/alpez/apps/despacho/manifiestos/{manifest_id}")
+def despacho_manifiesto(manifest_id: str, request: Request):
+    _exigir_app(request, "despacho")
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    return {**manifest, "resumen": _resumen_manifiesto(manifest)}
+
+
+@app.post("/api/v1/alpez/apps/despacho/manifiestos/{manifest_id}/chofer")
+def despacho_asignar_chofer(manifest_id: str, payload: ChoferIn, request: Request):
+    _exigir_app(request, "despacho")
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    manifest["chofer"] = payload.chofer.strip() or manifest.get("chofer")
+    manifest["chofer_telefono"] = payload.telefono.strip()
+    manifest["vehiculo_placa"] = (payload.placa.strip() or manifest.get("vehiculo_placa", "")).upper()
+    manifest["estado"] = "ASIGNADO"
+    sec.registrar_evento_blindado({
+        "evento": "CHOFER_ASIGNADO",
+        "manifest_id": manifest_id,
+        "chofer": manifest["chofer"],
+        "placa": manifest["vehiculo_placa"],
+        "timestamp": datetime.utcnow().isoformat(),
+    })
+    return {"ok": True, "manifiesto": {**manifest, "resumen": _resumen_manifiesto(manifest)}}
+
+
+@app.post("/api/v1/alpez/apps/despacho/manifiestos/{manifest_id}/entregar/{order_id}")
+def despacho_entregar(manifest_id: str, order_id: str, payload: EntregaIn, request: Request):
+    _exigir_app(request, "despacho")
+    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota)
+
+
+# --- Alpez Camión: hoja de ruta, GPS y entregas ----------------------------
+
+def _mapa_google(*partes: str) -> str:
+    consulta = " ".join(p for p in partes if p).replace(" ", "+")
+    return f"https://www.google.com/maps/search/?api=1&query={consulta}" if consulta else ""
+
+
+def _paradas_para_chofer(manifest: dict) -> List[dict]:
+    salida = []
+    for parada in manifest.get("hoja_ruta_paradas", []):
+        destino = parada.get("geo_destino") or {}
+        punto = f"{destino['lat']},{destino['lon']}" if destino.get("lat") is not None else ""
+        salida.append({
+            **parada,
+            "mapa": _mapa_google(parada.get("direccion", "")),
+            "mapa_punto": _mapa_google(punto),
+        })
+    return salida
+
+
+@app.get("/api/v1/alpez/apps/ruta/manifiestos")
+def ruta_manifiestos(request: Request):
+    _exigir_app(request, "ruta")
+    salida = []
+    for manifest in GENERATED_MANIFESTS:
+        salida.append({
+            "manifest_id": manifest["manifest_id"],
+            "route_id": manifest["route_id"],
+            "zona": manifest.get("zona_destino"),
+            "chofer": manifest.get("chofer"),
+            "vehiculo_placa": manifest.get("vehiculo_placa"),
+            "resumen": _resumen_manifiesto(manifest),
+            "posicion": rastreo_agent.estado(POSICIONES, manifest["manifest_id"]),
+        })
+    return {"manifiestos": salida}
+
+
+@app.get("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}")
+def ruta_manifiesto(manifest_id: str, request: Request):
+    _exigir_app(request, "ruta")
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    return {
+        **manifest,
+        "paradas": _paradas_para_chofer(manifest),
+        "resumen": _resumen_manifiesto(manifest),
+        "posicion": rastreo_agent.estado(POSICIONES, manifest_id),
+    }
+
+
+@app.post("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/posicion")
+def ruta_posicion(manifest_id: str, payload: PosicionIn, request: Request):
+    _exigir_app(request, "ruta")
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    if not (-90 <= payload.lat <= 90 and -180 <= payload.lon <= 180):
+        raise HTTPException(status_code=400, detail="Coordenadas fuera de rango.")
+
+    lectura = rastreo_agent.registrar(
+        POSICIONES, manifest_id, payload.lat, payload.lon,
+        manifest.get("chofer", ""), manifest.get("vehiculo_placa", ""), payload.precision,
+    )
+    if manifest.get("estado") in ("ARMADO", "ASIGNADO"):
+        manifest["estado"] = "EN_RUTA"
+        for parada in manifest.get("hoja_ruta_paradas", []):
+            if parada.get("estado_entrega") == "ASIGNADO_A_CAMION":
+                parada["estado_entrega"] = "EN_CAMINO"
+    return {"ok": True, "posicion": lectura, "estado": manifest.get("estado")}
+
+
+@app.post("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/entregar/{order_id}")
+def ruta_entregar(manifest_id: str, order_id: str, payload: EntregaIn, request: Request):
+    _exigir_app(request, "ruta")
+    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota)
+
+
+@app.post("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/novedad/{order_id}")
+def ruta_novedad(manifest_id: str, order_id: str, payload: NovedadIn, request: Request):
+    _exigir_app(request, "ruta")
+    manifest = _manifest(manifest_id)
+    if manifest is None:
+        raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
+    if not payload.motivo.strip():
+        raise HTTPException(status_code=400, detail="Escribe el motivo de la novedad.")
+    for parada in manifest.get("hoja_ruta_paradas", []):
+        if parada["order_id"] != order_id:
+            continue
+        parada["estado_entrega"] = "NO_ENTREGADO"
+        parada["motivo_novedad"] = payload.motivo.strip()
+        parada["novedad_en"] = datetime.utcnow().isoformat()
+        sec.registrar_evento_blindado({
+            "evento": "NOVEDAD_ENTREGA",
+            "manifest_id": manifest_id,
+            "order_id": order_id,
+            "motivo": payload.motivo,
+            "timestamp": datetime.utcnow().isoformat(),
+        })
+        return {"status": "NO_ENTREGADO", "order_id": order_id, "motivo": payload.motivo}
+    raise HTTPException(status_code=404, detail="Pedido no encontrado en ese manifiesto.")
+
+
+# --- Rastreo del camión para el comprador ----------------------------------
+
+def _mapa_embed(lat: float, lon: float) -> str:
+    d = 0.012
+    return (
+        "https://www.openstreetmap.org/export/embed.html"
+        f"?bbox={lon - d}%2C{lat - d}%2C{lon + d}%2C{lat + d}&layer=mapnik&marker={lat}%2C{lon}"
+    )
+
+
+def _normalizar_telefono(tel: str) -> str:
+    return re.sub(r"\D", "", (tel or ""))
+
+
+def _telefono_pedido(pedido: dict) -> str:
+    """En la cola el campo se llama customer_phone; en la parada del manifiesto, telefono."""
+    return _normalizar_telefono(pedido.get("customer_phone") or pedido.get("telefono", ""))
+
+
+def _manifiesto_del_pedido(pedido: dict) -> Optional[dict]:
+    directo = _manifest(pedido.get("dispatch_manifest_id") or "")
+    if directo is not None:
+        return directo
+    for manifest in GENERATED_MANIFESTS:
+        for parada in manifest.get("hoja_ruta_paradas", []):
+            if parada.get("order_id") == pedido.get("order_id"):
+                return manifest
+    return None
+
+
+@app.get("/api/v1/alpez/tienda/orders/{order_id}/posicion")
+def consumer_position(order_id: str, phone: str = ""):
+    pedido, _ = _pedido_por_id(order_id)
+    if pedido is None:
+        raise HTTPException(status_code=404, detail="Pedido no encontrado.")
+    if _normalizar_telefono(phone)[-10:] != _telefono_pedido(pedido)[-10:]:
+        raise HTTPException(status_code=403, detail="El teléfono no coincide con el pedido.")
+
+    manifest = _manifiesto_del_pedido(pedido)
+    if manifest is None:
+        return {"disponible": False, "detalle": "Tu pedido todavía está en el almacén."}
+
+    estado = rastreo_agent.estado(POSICIONES, manifest["manifest_id"], pedido.get("geo_destino"))
+    salida = {
+        **estado,
+        "estado_entrega": pedido.get("estado_entrega", "ASIGNADO_A_CAMION"),
+        "zona": manifest.get("zona_destino"),
+        "telefono_chofer": manifest.get("chofer_telefono", ""),
+    }
+    if estado.get("disponible"):
+        salida["mapa"] = _mapa_embed(estado["lat"], estado["lon"])
+    return salida
+
 
 @app.get("/", include_in_schema=False)
 def serve_frontend():

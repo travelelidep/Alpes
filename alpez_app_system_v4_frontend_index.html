@@ -193,6 +193,7 @@
   <button class="tab-btn" onclick="switchTab('auditor', this)">🏦 Agente Cuentas & Auditoría</button>
   <button class="tab-btn" onclick="switchTab('rutas', this)">🚚 Analista Posteo y Rutas</button>
   <button class="tab-btn" onclick="switchTab('distribucion', this)">📦 Encargado Despacho / Almacén</button>
+  <button class="tab-btn" onclick="switchTab('apps', this)">📱 Apps del equipo</button>
 </div>
 
 <div class="container">
@@ -348,6 +349,23 @@
   </div>
 
   <!-- TAB 5: ENCARGADO DE DESPACHO Y ALMACÉN -->
+  <div id="apps" class="section">
+    <div class="banner">
+      📱 <strong>Una app por oficio, un link por persona.</strong> Esta app principal reparte los accesos: cada link abre solo la app de ese rol y no deja tocar lo demás.
+    </div>
+    <div class="card">
+      <span class="tag tag-blue">APPS QUE REPARTE LA CASA MATRIZ</span>
+      <h3>Links para el equipo</h3>
+      <p style="font-size:0.82rem;color:var(--muted);margin-top:4px;">
+        Comparte cada link por WhatsApp con la persona que corresponde. Almacén carga productos y precios,
+        despacho arma los camiones, el chofer entrega y comparte su ubicación, y el cliente compra en la tienda.
+      </p>
+      <div id="apps-lista" style="margin-top:12px;">
+        <p style="color:var(--muted);font-size:0.82rem;">Cargando apps…</p>
+      </div>
+    </div>
+  </div>
+
   <div id="distribucion" class="section">
     <div class="banner">
       📦 <strong>Panel del Encargado de Despacho:</strong> Recibe automáticamente los pedidos aprobados por Administración y auditados en caja, ordenados por pasillo de almacén.
@@ -671,6 +689,39 @@
         <p style="font-size:0.78rem;color:var(--muted);margin-top:4px;">Despachador: ${r.despachador} · Chofer: ${r.chofer}</p>
       </div>
     `).join("");
+  }
+
+  async function renderApps() {
+    const caja = document.getElementById("apps-lista");
+    try {
+      const datos = await api("/api/v1/alpez/apps");
+      state.apps = datos.apps;
+      caja.innerHTML = datos.apps.map((a, i) => `
+        <div class="tier-row" style="align-items:flex-start;gap:10px;border-top:1px solid var(--border);padding-top:10px;">
+          <span>
+            <strong>${a.nombre}</strong> · ${a.para}<br>
+            <span style="color:var(--muted);font-size:0.76rem;">${a.descripcion}</span><br>
+            <span style="color:var(--muted);font-size:0.74rem;word-break:break-all;">${a.enlace}</span>
+          </span>
+          <span style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;">
+            <button class="btn btn-blue" style="padding:6px 10px;font-size:0.72rem;" onclick="copiarApp(${i})">Copiar link</button>
+            <button class="btn btn-green" style="padding:6px 10px;font-size:0.72rem;" onclick="whatsappApp(${i})">Enviar por WhatsApp</button>
+          </span>
+        </div>`).join("");
+    } catch (e) {
+      caja.innerHTML = `<p style="color:var(--muted);font-size:0.82rem;">No se pudieron cargar las apps: ${e.message}</p>`;
+    }
+  }
+
+  async function copiarApp(i) {
+    const app = state.apps[i];
+    await copiarTexto(app.enlace);
+    setStatus("ok", `Link de ${app.nombre} copiado. Abre solo la app de ${app.para.toLowerCase()}.`);
+  }
+
+  function whatsappApp(i) {
+    const app = state.apps[i];
+    window.open(`https://wa.me/?text=${encodeURIComponent(app.mensaje)}`, "_blank", "noopener");
   }
 
   async function renderReferidos() {
@@ -1020,6 +1071,7 @@
       renderProducts();
       updateCartSummary();
       await renderReferidos();
+      await renderApps();
       await refreshAll();
       setStatus("ok", `Conectado al API Alpez v4 · Sistema NOB. Tasa operativa ${bs(state.tasa)}/$ · Pedido mínimo de despacho ${money(state.minOrder)}.`);
       updateRecommendedAccount();

@@ -125,6 +125,7 @@
   .pasos li.hecho{color:var(--ink); font-weight:600}
   .pasos .punto{width:18px; height:18px; border-radius:50%; border:2px solid #D8CFC6; flex:0 0 auto}
   .pasos li.hecho .punto{background:var(--ok); border-color:var(--ok)}
+  .mapa{width:100%; height:215px; border:0; border-radius:12px; margin-top:10px; display:block; background:#EFE9E3}
   .vacio{color:var(--muted); font-size:13.5px; text-align:center; padding:28px 10px}
   footer{text-align:center; font-size:11.5px; color:var(--muted); padding:22px 16px 8px}
   a{color:var(--brand)}
@@ -228,6 +229,10 @@
 
     <label>Número de referencia</label>
     <input id="c-ref" placeholder="Ej. 88492015" inputmode="numeric">
+    <button class="btn sec" type="button" id="b-ubicacion" onclick="tomarUbicacion()" style="margin-top:8px">
+      Usar mi ubicación para que el camión me llegue
+    </button>
+    <p class="nota" id="ubicacion-estado" style="margin:6px 0 0">Sin ubicación: el chofer usará la dirección escrita.</p>
 
     <label>Nota para el despacho (opcional)</label>
     <input id="c-nota" placeholder="Timbre roto, llamar al llegar">
@@ -271,6 +276,8 @@ const estado = {
   bancos: {},
   carrito: JSON.parse(localStorage.getItem('alpez_carrito') || '{}'),
   referido: null,
+  geo: null,
+  rastreo: null,
   clave: crypto.randomUUID(),
 };
 
@@ -449,6 +456,7 @@ async function confirmarPedido(){
     note: document.getElementById('c-nota').value.trim(),
     idempotency_key: estado.clave,
     referral_code: estado.referido ? estado.referido.codigo : "",
+    geo: estado.geo ? {lat: estado.geo.lat, lon: estado.geo.lon} : null,
     items: Object.entries(estado.carrito).map(([sku, qty]) => ({sku, qty})),
   };
 
@@ -513,6 +521,23 @@ function verVista(nombre){
   document.getElementById('tab-pedido').setAttribute('aria-selected', nombre === 'pedido');
 }
 
+function tomarUbicacion(){
+  const texto = document.getElementById('ubicacion-estado');
+  if (!navigator.geolocation){
+    texto.textContent = 'Este teléfono no comparte ubicación. Escribe la dirección con calma.';
+    return;
+  }
+  texto.textContent = 'Buscando tu ubicación…';
+  navigator.geolocation.getCurrentPosition((pos) => {
+    estado.geo = { lat: pos.coords.latitude, lon: pos.coords.longitude };
+    texto.textContent = `Listo: el camión verá el punto ${pos.coords.latitude.toFixed(5)}, ${pos.coords.longitude.toFixed(5)} y te mostrará cuánto falta.`;
+    document.getElementById('b-ubicacion').textContent = 'Ubicación tomada ✓';
+  }, (error) => {
+    estado.geo = null;
+    texto.textContent = 'No pudimos tomar la ubicación (' + error.message + '). La dirección escrita sirve igual.';
+  }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 });
+}
+
 async function rastrear(){
   const orden = document.getElementById('rastreo-orden').value.trim().toUpperCase();
   const tel = document.getElementById('rastreo-tel').value.trim();
@@ -549,7 +574,47 @@ async function rastrear(){
       <div class="resumen">${items}
         <div class="lin tot"><span>Total</span><span>${formatoUSD(d.total_usd ?? 0)}</span></div>
       </div>
+      <div id="camion">${bloqueCamion(d.seguimiento)}</div>
     </div>`;
+
+  estado.rastreo = { orden, tel };
+  cerrarMapaViejo();
+  temporizadorRastreo = setInterval(async () => {
+    if (!estado.rastreo) return;
+    const rr = await fetch(`/api/v1/alpez/tienda/orders/${encodeURIComponent(estado.rastreo.orden)}?phone=${encodeURIComponent(estado.rastreo.tel)}`);
+    if (!rr.ok) return;
+    const dd = await rr.json();
+    document.getElementById('camion').innerHTML = bloqueCamion(dd.seguimiento);
+  }, 20000);
+}
+
+function bloqueCamion(seg){
+  if (!seg || !seg.asignado){
+    return `<p class="nota">Tu pedido sigue en el almacén, todavía sin camión asignado.</p>`;
+  }
+  const pos = seg.posicion || {};
+  const cabecera = `
+    <p class="nota" style="margin:10px 0 4px">
+      <strong>Lo lleva ${seg.chofer || 'nuestro equipo'}</strong>${seg.placa ? ' · placa ' + seg.placa : ''}
+      ${seg.telefono_chofer ? ' · <a href="tel:' + seg.telefono_chofer + '">llamar</a>' : ''}
+    </p>`;
+  if (!pos.disponible){
+    return cabecera + `<p class="nota">El camión va en camino, todavía no comparte su ubicación.</p>`;
+  }
+  const llegada = pos.eta_min
+    ? `<p class="nota"><strong>A ${pos.distancia_km} km</strong> · llega en unos ${pos.eta_min} min</p>`
+    : `<p class="nota">El camión está en la calle, con este pedido.</p>`;
+  const mapa = pos.mapa
+    ? `<iframe class="mapa" src="${pos.mapa}" loading="lazy" title="Ubicación del camión"></iframe>`
+    : '';
+  return cabecera + llegada + mapa +
+    `<p class="nota" style="font-size:.72rem">Actualizado hace ${Math.max(0, Math.round(pos.hace_seg / 60))} min.</p>`;
+}
+
+let temporizadorRastreo = null;
+function cerrarMapaViejo(){
+  clearInterval(temporizadorRastreo);
+  temporizadorRastreo = null;
 }
 
 cargar();

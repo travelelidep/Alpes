@@ -1,0 +1,233 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="robots" content="noindex, nofollow" />
+<meta name="theme-color" content="#E4572E" />
+<title>Alpez Camión · hoja de ruta</title>
+<style>
+  :root {
+    --bg: #FFF7F0; --card: #FFFFFF; --text: #20222B; --muted: #71727A;
+    --accent: #E4572E; --accent-dark: #C2431F; --line: #EADFD6; --ok: #1F7A57; --warn: #B45309;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font-family: -apple-system, "Segoe UI", Roboto, Arial, sans-serif; }
+  header { background: var(--accent); color: #fff; padding: 16px 18px 18px; }
+  .marca { display: flex; gap: 10px; align-items: center; }
+  .logo { width: 38px; height: 38px; border-radius: 12px; background: #fff; color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 1.2rem; }
+  h1 { font-size: 1.15rem; margin: 0; }
+  .sub { font-size: .78rem; opacity: .9; margin-top: 2px; }
+  main { padding: 14px; max-width: 780px; margin: 0 auto 90px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: .98rem; margin: 0 0 6px; }
+  .hint { color: var(--muted); font-size: .76rem; margin: 0 0 8px; line-height: 1.4; }
+  .btn { width: 100%; padding: 13px; border: 0; border-radius: 11px; background: var(--accent); color: #fff; font-weight: 700; font-size: .9rem; margin-top: 10px; }
+  .btn.sec { background: #FFF1EA; color: var(--accent-dark); border: 1px solid #F3C9B8; }
+  .btn.ok { background: var(--ok); }
+  .btn.warn { background: #A23B1C; }
+  .btn.chico { width: auto; padding: 9px 13px; font-size: .78rem; margin: 0; }
+  .chip { display: inline-block; font-size: .66rem; padding: 3px 8px; border-radius: 999px; background: #F3ECE6; color: var(--muted); letter-spacing: .3px; }
+  .chip.ok { background: #E7F4EE; color: var(--ok); }
+  .chip.warn { background: #FDF1E0; color: var(--warn); }
+  .parada { border: 1px solid var(--line); border-radius: 12px; padding: 12px; margin-bottom: 10px; }
+  .parada h3 { font-size: .9rem; margin: 0 0 2px; }
+  .parada .dir { font-size: .8rem; color: var(--muted); line-height: 1.35; }
+  .acciones { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  .aviso { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #20222B; color: #fff; padding: 12px 14px; border-radius: 12px; font-size: .82rem; display: none; }
+  .aviso.error { background: #8C2D19; }
+  .gps { border-radius: 12px; padding: 12px; background: #EAF7F1; color: #12604A; font-size: .82rem; }
+  .gps.apagado { background: #FDF1E0; color: #8A5B12; }
+  .progreso { height: 8px; border-radius: 999px; background: #F0E5DC; overflow: hidden; margin-top: 8px; }
+  .progreso span { display: block; height: 100%; background: var(--ok); }
+</style>
+</head>
+<body>
+<header>
+  <div class="marca">
+    <div class="logo">A</div>
+    <div>
+      <h1>Alpez Camión</h1>
+      <div class="sub">Hoja de ruta, entregas y ubicación para el cliente</div>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div class="card">
+    <h2>Mi ubicación</h2>
+    <p class="hint">Mientras esté encendida, el cliente ve el camión en el mapa de su pedido. Apágala al terminar la ruta.</p>
+    <div class="gps apagado" id="gps-estado">Ubicación apagada.</div>
+    <button class="btn" id="b-gps">Encender y compartir ubicación</button>
+  </div>
+
+  <div class="card">
+    <h2>Manifiestos</h2>
+    <div id="manifiestos"><p class="hint">Cargando…</p></div>
+  </div>
+
+  <div id="hoja"></div>
+</main>
+
+<div class="aviso" id="aviso"></div>
+
+<script>
+const parametros = new URLSearchParams(location.search);
+if (parametros.get("t")) localStorage.setItem("alpez_token_ruta", parametros.get("t"));
+const token = localStorage.getItem("alpez_token_ruta") || "";
+const estado = { manifiestos: [], actual: null, hoja: null, vigilancia: null };
+
+const usd = (n) => "$" + Number(n || 0).toFixed(2);
+
+function avisar(texto, error) {
+  const caja = document.getElementById("aviso");
+  caja.textContent = texto;
+  caja.className = "aviso" + (error ? " error" : "");
+  caja.style.display = "block";
+  clearTimeout(avisar.temporizador);
+  avisar.temporizador = setTimeout(() => { caja.style.display = "none"; }, 4500);
+}
+
+async function api(ruta, opciones = {}) {
+  const res = await fetch(ruta, {
+    ...opciones,
+    headers: { "Content-Type": "application/json", "X-Alpez-Token": token, ...(opciones.headers || {}) },
+  });
+  let datos = {};
+  try { datos = await res.json(); } catch (e) { datos = {}; }
+  if (!res.ok) throw new Error(datos.detail || ("Error " + res.status));
+  return datos;
+}
+
+async function cargarManifiestos() {
+  try {
+    const datos = await api("/api/v1/alpez/apps/ruta/manifiestos");
+    estado.manifiestos = datos.manifiestos;
+    document.getElementById("manifiestos").innerHTML = datos.manifiestos.map((m) => `
+      <div class="parada">
+        <h3>${m.manifest_id}</h3>
+        <div class="dir">${m.zona || m.route_id} · ${m.chofer || "sin chofer"} ${m.vehiculo_placa ? "· " + m.vehiculo_placa : ""}</div>
+        <div style="margin-top:6px">
+          <span class="chip ${m.resumen.estado === "COMPLETO" ? "ok" : "warn"}">${m.resumen.entregadas}/${m.resumen.total} entregados</span>
+          ${m.posicion && m.posicion.disponible ? `<span class="chip ok">compartiendo ubicación</span>` : ""}
+        </div>
+        <div class="acciones">
+          <button class="btn chico" onclick="abrir('${m.manifest_id}')">Abrir hoja de ruta</button>
+        </div>
+      </div>`).join("") || `<p class="hint">No tienes manifiestos asignados. Pídele uno al despacho.</p>`;
+  } catch (e) {
+    document.getElementById("manifiestos").innerHTML = `<p class="hint">${e.message}</p>`;
+  }
+}
+
+async function abrir(manifestId) {
+  try {
+    const hoja = await api(`/api/v1/alpez/apps/ruta/manifiestos/${manifestId}`);
+    estado.actual = manifestId;
+    estado.hoja = hoja;
+    pintarHoja();
+    window.scrollTo({ top: document.getElementById("hoja").offsetTop - 10, behavior: "smooth" });
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+function pintarHoja() {
+  const h = estado.hoja;
+  if (!h) return;
+  const total = h.paradas.length || 1;
+  const hechos = h.paradas.filter((p) => p.estado_entrega === "ENTREGADO").length;
+  document.getElementById("hoja").innerHTML = `
+    <div class="card">
+      <h2>${h.manifest_id} · ${h.zona_destino}</h2>
+      <p class="hint">${h.chofer || "sin chofer"} · placa ${h.vehiculo_placa || "—"} · guía ${h.nob_guia_despacho}</p>
+      <div class="progreso"><span style="width:${Math.round(hechos / total * 100)}%"></span></div>
+      <p class="hint" style="margin-top:6px">${hechos} de ${h.paradas.length} entregadas</p>
+    </div>
+    ${h.paradas.map((p) => `
+      <div class="parada">
+        <h3>#${p.orden_parada} · ${p.cliente} ${p.estado_entrega === "ENTREGADO" ? '<span class="chip ok">ENTREGADO</span>' : p.estado_entrega === "NO_ENTREGADO" ? '<span class="chip warn">NO ENTREGADO</span>' : ""}</h3>
+        <div class="dir">${p.direccion}</div>
+        <div class="dir">${p.telefono} · ${p.monto_usd ? usd(p.monto_usd) : ""} · ${p.metodo_pago || ""}</div>
+        ${p.motivo_novedad ? `<div class="dir" style="color:#A23B1C">Novedad: ${p.motivo_novedad}</div>` : ""}
+        <div class="acciones">
+          ${p.mapa ? `<a class="btn chico sec" href="${p.mapa}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center">Cómo llegar</a>` : ""}
+          ${p.telefono ? `<a class="btn chico sec" href="tel:${p.telefono}" style="text-decoration:none;text-align:center">Llamar</a>` : ""}
+          ${p.estado_entrega !== "ENTREGADO" ? `
+            <button class="btn chico ok" onclick="entregar('${p.order_id}')">Entregado</button>
+            <button class="btn chico warn" onclick="novedad('${p.order_id}')">No entregado</button>` : ""}
+        </div>
+      </div>`).join("")}`;
+}
+
+async function entregar(orderId) {
+  const receptor = prompt("¿Quién recibió el pedido?", "");
+  if (receptor === null) return;
+  try {
+    await api(`/api/v1/alpez/apps/ruta/manifiestos/${estado.actual}/entregar/${orderId}`, {
+      method: "POST", body: JSON.stringify({ receptor: receptor.trim() }),
+    });
+    avisar(`${orderId} entregado. El cliente ya lo ve.`);
+    await abrir(estado.actual);
+    cargarManifiestos();
+  } catch (e) { avisar(e.message, true); }
+}
+
+async function novedad(orderId) {
+  const motivo = prompt("¿Qué pasó? (cliente ausente, dirección errada, no quiso recibir)", "");
+  if (motivo === null) return;
+  try {
+    await api(`/api/v1/alpez/apps/ruta/manifiestos/${estado.actual}/novedad/${orderId}`, {
+      method: "POST", body: JSON.stringify({ motivo }),
+    });
+    avisar("Novedad registrada para que despacho reprograme.");
+    await abrir(estado.actual);
+    cargarManifiestos();
+  } catch (e) { avisar(e.message, true); }
+}
+
+async function enviarPosicion(pos) {
+  if (!estado.actual) return;
+  try {
+    await api(`/api/v1/alpez/apps/ruta/manifiestos/${estado.actual}/posicion`, {
+      method: "POST",
+      body: JSON.stringify({ lat: pos.coords.latitude, lon: pos.coords.longitude, precision: pos.coords.accuracy }),
+    });
+    const caja = document.getElementById("gps-estado");
+    caja.className = "gps";
+    caja.textContent = `Compartiendo: ${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)} · precisión ${Math.round(pos.coords.accuracy)} m · ${new Date().toLocaleTimeString("es-VE")}`;
+  } catch (e) {
+    avisar(e.message, true);
+  }
+}
+
+document.getElementById("b-gps").addEventListener("click", () => {
+  const boton = document.getElementById("b-gps");
+  if (estado.vigilancia !== null) {
+    navigator.geolocation.clearWatch(estado.vigilancia);
+    estado.vigilancia = null;
+    document.getElementById("gps-estado").className = "gps apagado";
+    document.getElementById("gps-estado").textContent = "Ubicación apagada. El cliente ya no ve el camión.";
+    boton.textContent = "Encender y compartir ubicación";
+    return;
+  }
+  if (!estado.actual) {
+    avisar("Abre primero la hoja de ruta de tu manifiesto.", true);
+    return;
+  }
+  if (!navigator.geolocation) {
+    avisar("Este teléfono no permite ubicación.", true);
+    return;
+  }
+  estado.vigilancia = navigator.geolocation.watchPosition(enviarPosicion, (error) => {
+    avisar("No se pudo leer la ubicación: " + error.message, true);
+  }, { enableHighAccuracy: true, maximumAge: 15000, timeout: 20000 });
+  boton.textContent = "Apagar ubicación";
+  document.getElementById("gps-estado").textContent = "Pidiendo permiso de ubicación…";
+});
+
+cargarManifiestos();
+setInterval(() => { if (estado.actual) abrir(estado.actual); else cargarManifiestos(); }, 45000);
+</script>
+</body>
+</html>
