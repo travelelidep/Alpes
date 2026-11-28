@@ -1,0 +1,17 @@
+{
+  "version": 2,
+  "builds": [
+    {
+      "src": "api/index.py",
+      "use": "@vercel/python",
+      "config": {
+        "includeFiles": [
+          "alpez_app_system_v4_agents_orchestrator.py",
+          "alpez_app_system_v4_connector_api_gateway.py",
+          "alpez_app_system_v4_frontend_index.html"
+        ]
+      }
+    }
+  ],
+  "routes": [{ "src": "/(.*)", "dest": "api/index.py" }]
+}
