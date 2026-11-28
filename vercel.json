@@ -8,7 +8,8 @@
         "includeFiles": [
           "alpez_app_system_v4_agents_orchestrator.py",
           "alpez_app_system_v4_connector_api_gateway.py",
-          "alpez_app_system_v4_frontend_index.html"
+          "alpez_app_system_v4_frontend_index.html",
+          "alpez_state_store.py"
         ]
       }
     }

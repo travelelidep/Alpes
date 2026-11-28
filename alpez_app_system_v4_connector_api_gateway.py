@@ -1,6 +1,7 @@
+import os
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import List
@@ -17,6 +18,7 @@ from alpez_app_system_v4_agents_orchestrator import (
     BANCOS_VENEZUELA,
     METODOS_PAGO_VZLA
 )
+from alpez_state_store import StateStore, dsn_from_env
 
 app = FastAPI(title="Alpez App v4 - Ecosistema Integral Conectado a Sistema NOB", version="4.0.0")
 
@@ -33,6 +35,47 @@ auditor_agent = AgenteCuentasBancariasAuditor()
 APPROVED_DISPATCH_QUEUE = []
 GENERATED_MANIFESTS = []
 FRONTEND_PATH = Path(__file__).with_name("alpez_app_system_v4_frontend_index.html")
+
+_DSN = dsn_from_env(os.environ)
+STORE = StateStore(_DSN) if _DSN else None
+
+
+def _capture_state():
+    return {
+        "ledger_chain": sec.chain,
+        "ledger_alerts": sec.alertas_seguridad,
+        "cajas": caja_agent.cajas,
+        "referencias_usadas": sorted(caja_agent.referencias_usadas),
+        "dispatch_queue": APPROVED_DISPATCH_QUEUE,
+        "manifests": GENERATED_MANIFESTS,
+        "nob_documentos": nob.documentos_creados,
+        "inventario_nob": nob.inventario_nob,
+    }
+
+
+def _restore_state(snapshot):
+    sec.chain[:] = snapshot.get("ledger_chain", sec.chain)
+    sec.alertas_seguridad[:] = snapshot.get("ledger_alerts", sec.alertas_seguridad)
+    caja_agent.cajas = snapshot.get("cajas", caja_agent.cajas)
+    caja_agent.referencias_usadas = set(snapshot.get("referencias_usadas", caja_agent.referencias_usadas))
+    APPROVED_DISPATCH_QUEUE[:] = snapshot.get("dispatch_queue", APPROVED_DISPATCH_QUEUE)
+    GENERATED_MANIFESTS[:] = snapshot.get("manifests", GENERATED_MANIFESTS)
+    nob.documentos_creados[:] = snapshot.get("nob_documentos", nob.documentos_creados)
+    nob.inventario_nob = snapshot.get("inventario_nob", nob.inventario_nob)
+
+
+@app.middleware("http")
+async def cargar_y_guardar_estado(request: Request, call_next):
+    """Sin esto, cada instancia serverless arrancaría con cajas y bitácora vacías."""
+    if STORE is None:
+        return await call_next(request)
+    es_escritura = request.method not in ("GET", "HEAD", "OPTIONS")
+    with STORE.locked_session(save=es_escritura) as snapshot:
+        _restore_state(snapshot)
+        respuesta = await call_next(request)
+        snapshot.clear()
+        snapshot.update(_capture_state())
+        return respuesta
 
 ALPEZ_ROUTES = [
     {"route_id": "RUTA-NORTE", "zone_name": "Maracaibo Norte / Bella Vista", "vendor_name": "Carlos Méndez",

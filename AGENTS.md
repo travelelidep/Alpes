@@ -18,7 +18,22 @@ gateway imports the orchestrator by its full filename:
 - `alpez_app_system_v4_agents_orchestrator.py` — domain agents, NOB adapter, SHA-256 ledger.
 - `alpez_app_system_v4_connector_api_gateway.py` — FastAPI app, REST endpoints, serves the UI at `/`.
 - `alpez_app_system_v4_frontend_index.html` — single-page UI; all data comes from the API, no mock arrays.
-- `alpez_app_system_v4_schema.sql` — PostgreSQL DDL. Not wired to the app: state is in memory.
+- `alpez_app_system_v4_schema.sql` — PostgreSQL DDL. Not wired to the app: state lives in memory or in the `alpez_state` snapshot row.
+- `alpez_state_store.py` — snapshot persistence (Postgres/SQLite) used to survive restarts and serverless cold starts.
+- `api/index.py` + `vercel.json` — Vercel entrypoint: the same FastAPI app as a serverless function.
+
+## Persistence
+
+Without `DATABASE_URL` or `ALPEZ_DATABASE_URL` the state lives only in memory: fine
+for local development and for a single-process demo. In serverless every request may
+land on a fresh instance, so the state is stored as one JSON row (`alpez_state`) and
+reloaded at the start of each request.
+
+- Postgres (Neon, Supabase): `postgres://...` DSN, needs `psycopg`.
+- SQLite: `sqlite:///path/file.db`, handy for testing the restart path locally.
+
+Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE`
+(SQLite), so two concurrent requests cannot overwrite each other's writes.
 
 ## Invariants
 
@@ -26,8 +41,9 @@ gateway imports the orchestrator by its full filename:
   1.17 wholesale, 1.14 VIP. The VIP factor must stay above 1.1364, otherwise
   `AgenteAdministracion.MIN_MARGIN_PCT` (12%) rejects every 15+ unit order.
 - Never hardcode prices in the frontend; it renders whatever `/api/v1/alpez/catalog` returns.
-- Cash state, the approved dispatch queue and the ledger live in process memory, so a
-  restart resets the demo and multiple workers would not share state. Run a single worker.
+- Without a database DSN, cash state, the dispatch queue and the ledger live in process
+  memory: a restart resets the demo and multiple workers would not share state. Either
+  set `DATABASE_URL` or run a single worker.
 
 ## Notes
 
