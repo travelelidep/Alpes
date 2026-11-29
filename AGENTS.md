@@ -10,6 +10,15 @@ python -m uvicorn alpez_app_system_v4_connector_api_gateway:app --host 0.0.0.0 -
 UI and API are served by the same process: `http://localhost:12000/`.
 Interactive API docs: `http://localhost:12000/docs`.
 
+En este entorno basta `./arrancar_alpez.sh` (exporta el secreto de los links, la clave de
+gerencia y el SQLite de estado). Si el contenedor se recrea, el proxy público devuelve
+`502` y los links dejan de abrir: el script detecta que faltan `fastapi`/`uvicorn` y los
+instala antes de arrancar. Comprobación rápida:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' https://work-1-hfkcjzvnouanpmuv.prod-runtime.all-hands.dev/presentacion
+```
+
 ## Layout
 
 Files are flat and module names carry the `alpez_app_system_v4_` prefix, so the
