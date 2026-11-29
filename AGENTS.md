@@ -151,10 +151,11 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - Build: `pip install -r requirements.txt`; arranque: `uvicorn alpez_app_system_v4_connector_api_gateway:app
   --host 0.0.0.0 --port $PORT`; health check `/api/v1/alpez/config`. `autoDeploy` está en `yes`,
   así que un push a `main` del repo conectado republica solo.
-- Render clona el repo público `github.com/travelelidep/Alpez`, que quedó en el commit `8c32afc`:
-  el código con el emblema, las fotos y el nombre Alpes **no** está publicado ahí porque el token
-  de esta sesión es de sólo lectura (403 al hacer push). Para publicar la versión actual hace falta
-  un token de GitHub con Contents: write o un token de GitLab.
+- Render clona el repo público `github.com/travelelidep/Alpes` (rama `main`), que ya tiene la versión
+  con el emblema, las fotos y el nombre Alpes. El repo viejo `travelelidep/Alpez` quedó abandonado
+  en `8c32afc` y su token de sesión es de sólo lectura: los push van al repo nuevo con un PAT.
+- Primer despliegue verificado en vivo: `/`, `/tienda`, `/carga`, `/emblema.svg`, `/fotos/harina-pan.svg`
+  y `/api/v1/alpez/config` responden 200 y el encabezado dice ALPES DISTRIBUIDORA.
 - Secretos del despliegue en `.render_secretos.txt` (ignorado por git): `ALPEZ_APPS_SECRETO` y
   `ALPEZ_CLAVE_GERENCIA`. Las demás variables: `ALPEZ_RIF`, `ALPEZ_TITULAR`, `ALPEZ_PUBLIC_URL`.
 
