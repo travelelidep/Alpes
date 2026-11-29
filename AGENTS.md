@@ -265,15 +265,21 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 
 ## Presentación de gerencia (`alpez_presentacion.html`)
 
-- Deck de 27 diapositivas en un solo archivo, sin dependencias: tipografía de Google Fonts
+- Deck de 31 diapositivas en un solo archivo, sin dependencias: tipografía de Google Fonts
   (Fraunces + IBM Plex), capturas del sistema embebidas como `data:image/jpeg;base64` y
   navegación por teclado (← →, espacio, Home/End, `F` pantalla completa, `P` imprimir),
   gestos táctiles y enlaces profundos (`/presentacion#7`).
 - Orden: portada, diagnóstico, qué es, pantallas, el día en 8 pasos, mapa de las once
   aplicaciones y una ficha por aplicación (6–17: Tienda Alpez, Cajas y arqueo, Cuentas,
   Posteo y rutas, Despacho, Apps del equipo, Alpez Carga, Alpez Despacho y Camión,
-  Alpez Market, AlpezCaja, Auditoría), y después pagos, precios, agentes de IA, ahorro,
-  proyección, ventajas por rol, gobernanza, arranque y cierre.
+  Alpez Market, AlpezCaja, Auditoría); luego 18 "Hecho a la medida" (qué se configura a
+  pedido del comprador), 19 datos de la distribuidora y cuentas por cargar, 20 gastos
+  operativos; y después pagos, precios, agentes de IA, ahorro, proyección, ventajas por
+  rol, gobernanza, 29 "La inversión" (oferta), arranque y cierre.
+- Cifras comerciales que hay que sostener al día si cambian los proveedores: operación
+  ≈ US$ 20–30/mes (Render 7 + Postgres 7 + Backblaze 1 + correo 4 + dominio 1 + WhatsApp
+  0–10); oferta US$ 2.400 de implementación + US$ 149/mes, o US$ 299/mes sin inicial
+  (año 1 = US$ 4.188); retorno estimado US$ 400/mes con los supuestos de la diapositiva 25.
 - Las fichas de aplicación usan la plantilla `.app` (texto + captura) con lista numerada
   `.app__pasos`. Esa lista va con `padding-left` y `::before` absoluto a propósito: un
   `display:grid` en el `li` rompe el texto en Chrome porque intercala `<b>` con texto.
@@ -282,7 +288,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - Regenerar el PDF tras cambiar el deck (el PDF son capturas página por página, no una
   impresión CSS; así se conserva el diseño oscuro exacto):
   ```bash
-  for i in $(seq 1 27); do
+  for i in $(seq 1 31); do
     chromium --headless --no-sandbox --disable-gpu --hide-scrollbars \
       --virtual-time-budget=4000 --window-size=1920,1080 \
       --screenshot=/tmp/pdfpaginas/p$(printf %02d $i).png \
