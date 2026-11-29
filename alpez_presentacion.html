@@ -252,6 +252,8 @@ b,strong{font-weight:500;color:var(--crema)}
   font-family:var(--mono);font-size:.58em;line-height:1.65;color:var(--humo);overflow-x:auto;border-radius:2px;white-space:pre}
 .codigo b{color:var(--ambar);font-weight:400}
 .lista-corrida li{display:block}
+.dos-col--fino{grid-template-columns:1.3fr .7fr;align-items:start}
+.dos-col--oferta{grid-template-columns:1.18fr .82fr;align-items:start}
 .banda-convenir{margin-top:1.1em;border-top:1px solid var(--linea);padding-top:.9em;
   display:flex;align-items:baseline;gap:clamp(14px,2.4vw,36px);flex-wrap:wrap}
 .banda-convenir__rot{margin:0;font-family:var(--mono);font-size:.66em;letter-spacing:.18em;
@@ -262,7 +264,7 @@ b,strong{font-weight:500;color:var(--crema)}
   .rejilla--4{grid-template-columns:repeat(2,1fr)}
   .pasos{grid-template-columns:repeat(2,1fr)}
   .fases{grid-template-columns:repeat(2,1fr);gap:22px 18px}
-  .dos-col,.cierre{grid-template-columns:1fr}
+  .dos-col,.cierre,.dos-col--fino,.dos-col--oferta{grid-template-columns:1fr}
   .app{grid-template-columns:1fr}
 }
 @media (max-width:720px){
@@ -938,7 +940,7 @@ body.modo-pdf .diapo.activa{animation:none}
   <div class="lienzo">
     <p class="kicker">Operación y continuidad</p>
     <h2 class="titulo">Lo que cuesta <em>mantenerlo encendido</em></h2>
-    <div class="dos-col" style="grid-template-columns:1.3fr .7fr;align-items:start;margin-top:.5em">
+    <div class="dos-col dos-col--fino" style="margin-top:.5em">
       <div>
         <table class="tabla">
           <thead>
@@ -1426,7 +1428,7 @@ body.modo-pdf .diapo.activa{animation:none}
         </div>
       </div>
     </div>
-    <div class="dos-col" style="grid-template-columns:1.18fr .82fr;align-items:start;margin-top:1.1em">
+    <div class="dos-col dos-col--oferta" style="margin-top:1.1em">
       <div>
         <h3>El primer año, contra lo que se consigue en el mercado</h3>
         <table class="tabla">
