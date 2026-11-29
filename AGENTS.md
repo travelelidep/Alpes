@@ -347,3 +347,24 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - Las cifras de ahorro (216 h → 24 h al mes) son estimaciones con supuestos declarados en la
   propia diapositiva: 4 cajas, 2 rutas, 1 almacén, 26 días. Si cambian las horas de partida,
   actualizar también las barras (`--v:`) y la nota de supuestos.
+
+## Verificación funcional en producción (2026-11-29, `alpes-app-v4.onrender.com`)
+
+Recorrido completo hecho en navegador sobre el servicio de Render, no solo por HTTP:
+
+- **Tienda**: buscar, agregar al carrito, checkout con RIF de tienda, pedido `WEB-…` creado y rastreo por teléfono.
+- **Despacho**: la cola toma el pedido, "Generar manifiesto" crea `DESP-…` con guía NOB, "Guardar chofer" y "Ver paradas" responden.
+- **Camión**: manifiesto listado, hoja de ruta con datos del cliente, "Cómo llegar" (Google Maps) y "Llamar" (`tel:`). `entregar` y `novedad` piden el dato con `prompt()`: funciona en navegador real, pero en automatización headless el `prompt` se descarta y el botón parece no hacer nada.
+- **Carga**: login cédula+PIN, rol ALMACENISTA recibe "El costo lo cambia gerencia" al tocar el costo; con GERENTE el cambio pasa, recalcula precios y queda en la bitácora con cédula, cargo e IP.
+- **Panel**: buscador, "Copiar link" (mensaje "Link copiado: …/r/ALPES"), pestaña "Apps del equipo" con los cuatro links con token, pedido del mayor `ALP-7301` aprobado y cobrado con factura NOB y cobro en `TIENDA-NORTE-CAJA-01`, que aparece en la cola de despacho.
+- **Caja**: `POST /api/v1/alpez/cash/arqueo` responde `CUADRADO_EXACTO`; el ZIP del agente (`/api/v1/alpez/cajas/agente/paquete.zip`) baja con 9 archivos válidos.
+- **Auditoría**: `/api/v1/alpez/audit/global` → `intact: true`, `CERTIFICADO_SIN_ALTERACIONES`.
+- **PWA**: `/manifest.json` y `/manifest-tienda.json` (200), `/sw.js` (200). No existe `/manifest.webmanifest`.
+- **Presentación**: `/presentacion` navega las 31 diapositivas (`#2`, …) y `/presentacion.pdf` es un PDF 1.7 de 31 páginas.
+- **Suite propia**: `python test_alpez_v4.py` termina en "Todo en verde" (levanta uvicorn con base temporal).
+
+Notas operativas del servicio free:
+
+- Sin disco persistente, `ALPEZ_DATABASE_URL=sqlite:////tmp/alpes_estado.db` se pierde en cada reinicio: se van pedidos, personal y bitácora. Para producción real hay que pasar a plan pago con disco.
+- El personal no viene del repo (`alpez_trabajadores.json` está ignorado por git): en Render hay que darlo de alta con `POST /api/v1/alpez/trabajadores` y la clave de gerencia. Para las pruebas quedaron tres fichas demo (V-11111111 GERENTE 2468, V-22222222 ALMACENISTA 1357, V-33333333 CHOFER 8642); hay que reemplazarlas por el personal real.
+- Sin `ALPEZ_WHATSAPP_DESPACHO` el pedido aprobado no genera el aviso por WhatsApp (el panel lo dice en pantalla).
