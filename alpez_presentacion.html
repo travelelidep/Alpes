@@ -909,7 +909,7 @@ body.modo-pdf .diapo.activa{animation:none}
             <tr><td>Contacto</td><td>Eliecer Depablos · 0424-6487704</td></tr>
             <tr><td>Operación</td><td>3 sucursales · 4 cajas · 2 rutas · 1 almacén</td></tr>
             <tr><td>Tasa</td><td>BCV operativa: Bs 46,50 por dólar, editable por gerencia</td></tr>
-            <tr><td>Dominio y correo</td><td>A nombre de ALPEZ (Porkbun): el sistema solo los usa</td></tr>
+            <tr><td>Dominio y correo</td><td>A nombre de ALPEZ (Porkbun): entre US$ 50 y US$ 200 al año</td></tr>
           </tbody>
         </table>
       </div>
@@ -944,23 +944,24 @@ body.modo-pdf .diapo.activa{animation:none}
       <div>
         <table class="tabla">
           <thead>
-            <tr><th>Concepto</th><th>Proveedor</th><th>Mensual</th></tr>
+            <tr><th>Concepto</th><th>Plan contratado</th><th>Costo</th></tr>
           </thead>
           <tbody>
-            <tr><td>Servidor de la aplicación</td><td>Render · siempre encendido</td><td>US$ 7</td></tr>
-            <tr><td>Base de datos con respaldo diario</td><td>Render Postgres</td><td>US$ 7</td></tr>
-            <tr><td>Respaldo cifrado fuera del servidor</td><td>Backblaze B2, 30 días</td><td>US$ 1</td></tr>
-            <tr><td>Correo profesional, 4 buzones</td><td>Porkbun / Zoho Mail</td><td>US$ 4</td></tr>
-            <tr><td>Dominio .com</td><td>Porkbun, anual a nombre de ALPEZ</td><td>US$ 1</td></tr>
+            <tr><td>Servidor de la aplicación</td><td>Render · Standard: 2 GB de memoria y 1 CPU, siempre encendido</td><td>US$ 25/mes</td></tr>
+            <tr><td>Base de datos con respaldo diario</td><td>Render Postgres · Basic 1 GB, retención 30 días</td><td>US$ 19/mes</td></tr>
+            <tr><td>Respaldo cifrado fuera del servidor</td><td>Backblaze B2, copia diaria de 30 días</td><td>US$ 2/mes</td></tr>
+            <tr><td>Correo profesional, 4 buzones</td><td>Porkbun / Zoho Mail</td><td>US$ 4/mes</td></tr>
             <tr><td>Vigilancia 24/7 y certificado</td><td>UptimeRobot · Let's Encrypt</td><td>US$ 0</td></tr>
-            <tr><td>Avisos por WhatsApp (opcional)</td><td>Meta Cloud API</td><td>US$ 0–10</td></tr>
+            <tr><td>Avisos al cliente por WhatsApp</td><td>Meta Cloud API (opcional)</td><td>US$ 0–10/mes</td></tr>
+            <tr><td>Dominio propio</td><td>Porkbun, a nombre de ALPEZ: registro y renovación anual</td><td>US$ 50–200/año</td></tr>
           </tbody>
         </table>
       </div>
       <div>
         <div class="cifra">
-          <b>US$ 20–30<span>/mes</span></b>
-          <small>Todo lo anterior junto: entre Bs 930 y Bs 1.395 al mes. Sin pago inicial por servidores.</small>
+          <b>US$ 50–60<span>/mes</span></b>
+          <small>Servidores, base de datos, respaldos y correo: entre Bs 2.325 y Bs 2.790 al mes.
+            El dominio va aparte, entre US$ 50 y US$ 200 al año.</small>
         </div>
         <ul class="lista-limpia lista-corrida" style="margin-top:1.2em">
           <li><b>Respaldo diario probado</b>: se puede volver al día anterior.</li>
@@ -970,9 +971,12 @@ body.modo-pdf .diapo.activa{animation:none}
         </ul>
       </div>
     </div>
-    <p class="nota" style="margin-top:1em">Si crece a 10 cajas y 4 rutas, el servidor sube a unos
-      US$ 25/mes y el resto casi no cambia. Punto de venta, máquina fiscal y licencia NOB son aparte:
-      son de la empresa y ya los paga. El dominio y el correo los costea el cliente y quedan a su nombre.</p>
+    <p class="nota" style="margin-top:1em">Se cotiza el plan Standard y no el mínimo de US$ 7 a propósito:
+      ese plan duerme el servicio y deja a la caja esperando; con 4 cajas, 2 rutas y los agentes
+      trabajando a la vez se queda corto de memoria. El nombre del dominio todavía no está decidido:
+      si el .com está tomado, un dominio premium o el .com.ve cuesta entre US$ 50 y US$ 200 al año.
+      Lo paga ALPEZ y queda a su nombre. Si crece a 10 cajas y 4 rutas, el servidor pasa al plan Pro
+      (US$ 85/mes) y el resto casi no cambia. Punto de venta, máquina fiscal y licencia NOB son aparte.</p>
   </div>
 </section>
 
@@ -1418,7 +1422,7 @@ body.modo-pdf .diapo.activa{animation:none}
       <div class="tarjeta">
         <span class="tarjeta__num">CADA MES</span>
         <div class="cifra"><b>US$ 149</b>
-          <small>Servidores, respaldos, vigilancia, soporte por WhatsApp y actualizaciones, con hasta dos cambios menores al mes.</small>
+          <small>Servidor de gama alta, base de datos, respaldos, vigilancia, soporte por WhatsApp y actualizaciones, con hasta dos cambios menores al mes.</small>
         </div>
       </div>
       <div class="tarjeta tarjeta--ia">
@@ -1451,7 +1455,7 @@ body.modo-pdf .diapo.activa{animation:none}
         </div>
         <ul class="lista-limpia lista-corrida" style="margin-top:1em">
           <li><b>Pago 50 % al arrancar</b> y 50 % contra entrega funcionando.</li>
-          <li><b>Dominio, correo y cuentas a nombre de ALPEZ</b>: el sistema no queda secuestrado.</li>
+          <li><b>Dominio, correo y cuentas a nombre de ALPEZ</b> (el dominio lo paga ALPEZ): el sistema no queda secuestrado.</li>
           <li><b>Sin permanencia</b> después del primer año: puede llevarse el código y sus datos.</li>
         </ul>
         <p class="nota" style="margin-top:.9em">Cifras referenciales de mercado a noviembre de 2026.

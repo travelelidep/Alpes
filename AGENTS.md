@@ -286,9 +286,11 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   operativos; y después pagos, precios, agentes de IA, ahorro, proyección, ventajas por
   rol, gobernanza, 29 "La inversión" (oferta), arranque y cierre.
 - Cifras comerciales que hay que sostener al día si cambian los proveedores: operación
-  ≈ US$ 20–30/mes (Render 7 + Postgres 7 + Backblaze 1 + correo 4 + dominio 1 + WhatsApp
-  0–10); oferta US$ 2.400 de implementación + US$ 149/mes, o US$ 299/mes sin inicial
-  (año 1 = US$ 4.188); retorno estimado US$ 400/mes con los supuestos de la diapositiva 25.
+  ≈ US$ 50–60/mes (Render Standard 25 + Postgres Basic 1 GB 19 + Backblaze 2 + correo 4 +
+  WhatsApp 0–10) más el dominio, US$ 50–200 al año y a nombre de ALPEZ; oferta US$ 2.400 de
+  implementación + US$ 149/mes, o US$ 299/mes sin inicial (año 1 = US$ 4.188); retorno
+  estimado US$ 400/mes con los supuestos de la diapositiva 25. La diapositiva 20 explica por
+  qué se cotiza el plan Standard y no el mínimo de US$ 7 (duerme el servicio).
 - Las fichas de aplicación usan la plantilla `.app` (texto + captura) con lista numerada
   `.app__pasos`. Esa lista va con `padding-left` y `::before` absoluto a propósito: un
   `display:grid` en el `li` rompe el texto en Chrome porque intercala `<b>` con texto.
