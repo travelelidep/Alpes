@@ -2315,17 +2315,23 @@ def ruta_novedad(manifest_id: str, order_id: str, payload: NovedadIn, request: R
         raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
     if not payload.motivo.strip():
         raise HTTPException(status_code=400, detail="Escribe el motivo de la novedad.")
+    trabajador = _sesion_opcional(request, "ruta")
     for parada in manifest.get("hoja_ruta_paradas", []):
         if parada["order_id"] != order_id:
             continue
         parada["estado_entrega"] = "NO_ENTREGADO"
         parada["motivo_novedad"] = payload.motivo.strip()
         parada["novedad_en"] = datetime.utcnow().isoformat()
+        parada["novedad_por"] = trabajador["nombre"] if trabajador else ""
+        parada["novedad_por_cedula"] = trabajador["cedula"] if trabajador else ""
         sec.registrar_evento_blindado({
             "evento": "NOVEDAD_ENTREGA",
             "manifest_id": manifest_id,
             "order_id": order_id,
             "motivo": payload.motivo,
+            "trabajador": trabajador["nombre"] if trabajador else "",
+            "cedula": trabajador["cedula"] if trabajador else "",
+            "cargo": trabajador["cargo"] if trabajador else "",
             "timestamp": datetime.utcnow().isoformat(),
         })
         return {"status": "NO_ENTREGADO", "order_id": order_id, "motivo": payload.motivo}

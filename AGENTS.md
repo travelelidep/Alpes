@@ -229,6 +229,32 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   sueltas: ve un mapa (`OpenStreetMap embed`), la placa, el chofer, el teléfono y la distancia/ETA.
   Si el cliente no dio ubicación, se usa la dirección como referencia. Nada de seguimiento satelital.
 
+### Alpes Camión (`alpez_app_ruta.html`), pensado para el teléfono del chofer
+
+- **Entrada con cédula y PIN** en una tarjeta dentro de la página (`#tarjeta-sesion`, campos
+  `#i-cedula` y `#i-pin`), no en `prompt()`: el teclado numérico del teléfono funciona, el PIN no
+  queda en el historial de diálogos y el error se ve en la barra de avisos. La sesión se guarda en
+  `localStorage` (`alpez_sesion_ruta`) y el encabezado muestra nombre, cédula y cargo con "Salir".
+  Los botones de sesión se enganchan al final del `<body>`: en el `<head>` los elementos todavía no
+  existen y el listener de "Salir" quedaba muerto.
+- **Entrega y novedad dentro de la parada**, no en `prompt()`: "Entregado" despliega el campo de
+  quién recibió; "No entregado" muestra los motivos frecuentes (cliente ausente, local cerrado,
+  dirección errada, no quiso recibir, no tenía el pago) más texto libre. El formulario vive en
+  `estado.formulario`, así el refresco automático de 45 s no borra lo que el chofer está escribiendo.
+- **Cada parada cerrada dice quién la cerró**: la entrega muestra "Recibió: … · entregó …" y la
+  novedad "Novedad: … · reportó …". En el servidor `_marcar_entrega()` guarda `entregado_por` y
+  `ruta_novedad()` guarda `novedad_por` (nombre y cédula) y ambos escriben en la bitácora blindada
+  (`ENTREGA_CONFIRMADA` / `NOVEDAD_ENTREGA`), que es lo que hace válido el "queda a tu nombre".
+
+### Alpes Despacho (`alpez_app_despacho.html`)
+
+- Misma entrada por cédula y PIN en tarjeta (`#tarjeta-sesion`), no en `prompt()`: el despachador
+  deja de teclear en diálogos del navegador y el error de cargo ("Tu cargo (Chofer) no tiene acceso
+  a esta app.") se lee en la barra de avisos. Sus botones también se enganchan al final del `<body>`.
+- "Entregar" en una parada abre el campo de quién recibió dentro de la misma parada y al confirmar
+  la parada queda con el chip ENTREGADO y "Recibió: … · entregó …". El refresco de 30 s se salta
+  mientras hay un formulario abierto, para no borrar lo que se está escribiendo.
+
 ## Trabajadores, auditoría de precios y seguridad
 
 - Personal: `TRABAJADORES` (dict por cédula) se llena desde `ALPEZ_TRABAJADORES` (JSON inline) o
@@ -354,7 +380,7 @@ Recorrido completo hecho en navegador sobre el servicio de Render, no solo por H
 
 - **Tienda**: buscar, agregar al carrito, checkout con RIF de tienda, pedido `WEB-…` creado y rastreo por teléfono.
 - **Despacho**: la cola toma el pedido, "Generar manifiesto" crea `DESP-…` con guía NOB, "Guardar chofer" y "Ver paradas" responden.
-- **Camión**: manifiesto listado, hoja de ruta con datos del cliente, "Cómo llegar" (Google Maps) y "Llamar" (`tel:`). `entregar` y `novedad` piden el dato con `prompt()`: funciona en navegador real, pero en automatización headless el `prompt` se descarta y el botón parece no hacer nada.
+- **Camión**: manifiesto listado, hoja de ruta con datos del cliente, "Cómo llegar" (Google Maps) y "Llamar" (`tel:`). En esa fecha `entregar` y `novedad` pedían el dato con `prompt()`, que la automatización headless descarta; después se cambiaron a formularios dentro de la parada y el recorrido se repitió en local (ver "Alpes Camión" arriba).
 - **Carga**: login cédula+PIN, rol ALMACENISTA recibe "El costo lo cambia gerencia" al tocar el costo; con GERENTE el cambio pasa, recalcula precios y queda en la bitácora con cédula, cargo e IP.
 - **Panel**: buscador, "Copiar link" (mensaje "Link copiado: …/r/ALPES"), pestaña "Apps del equipo" con los cuatro links con token, pedido del mayor `ALP-7301` aprobado y cobrado con factura NOB y cobro en `TIENDA-NORTE-CAJA-01`, que aparece en la cola de despacho.
 - **Caja**: `POST /api/v1/alpez/cash/arqueo` responde `CUADRADO_EXACTO`; el ZIP del agente (`/api/v1/alpez/cajas/agente/paquete.zip`) baja con 9 archivos válidos.

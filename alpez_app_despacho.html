@@ -16,13 +16,6 @@
     enlace.href = `/api/v1/alpez/apps/despacho/manifest.json?t=${encodeURIComponent(token)}`;
     document.head.appendChild(enlace);
   })();
-document.getElementById("sesion-quien").addEventListener("click", () => { if (!trabajador.datos) entrar(); });
-document.getElementById("b-salir").addEventListener("click", () => {
-  localStorage.removeItem("alpez_sesion_despacho");
-  trabajador.datos = null;
-  pintaSesion();
-  avisar("Sesión cerrada.");
-});
 </script>
 <link rel="icon" href="/emblema.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/icon-192.png" />
@@ -43,6 +36,7 @@ document.getElementById("b-salir").addEventListener("click", () => {
   .sesion { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
   .sesion .quien { font-size: .78rem; line-height: 1.3; }
   .sesion .quien b { display: block; font-size: .86rem; }
+  .sesion .btn { width: auto; margin: 0; padding: 8px 14px; font-size: .76rem; background: rgba(255,255,255,.92); color: var(--accent-dark); }
 
   main { padding: 14px; max-width: 780px; margin: 0 auto 90px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
@@ -63,8 +57,13 @@ document.getElementById("b-salir").addEventListener("click", () => {
   .chip.malo { background: #FBE9E7; color: var(--danger); }
   .aviso { position: fixed; left: 12px; right: 12px; bottom: 12px; background: #20222B; color: #fff; padding: 12px 14px; border-radius: 12px; font-size: .82rem; display: none; }
   .aviso.error { background: #8C2D19; }
-  .parada { display: flex; justify-content: space-between; gap: 10px; align-items: center; border-top: 1px solid var(--line); padding: 8px 0; font-size: .78rem; }
+  .parada { display: flex; justify-content: space-between; gap: 10px; align-items: center; flex-wrap: wrap; border-top: 1px solid var(--line); padding: 8px 0; font-size: .78rem; }
   .parada:first-child { border-top: 0; }
+  .btn.ok { background: var(--ok); }
+  .form { flex-basis: 100%; margin-top: 6px; padding-top: 8px; border-top: 1px dashed var(--line); }
+  .rotulo { font-size: .66rem; letter-spacing: .5px; text-transform: uppercase; color: var(--muted); }
+  .acciones { display: flex; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
+  .acciones .btn { margin: 0; }
 </style>
 </head>
 <body>
@@ -83,6 +82,14 @@ document.getElementById("b-salir").addEventListener("click", () => {
 </header>
 
 <main>
+  <div class="card" id="tarjeta-sesion" style="display:none">
+    <h2>Entra con tu cédula y PIN</h2>
+    <p class="hint">Cada manifiesto y cada entrega quedan a tu nombre. Si no tienes PIN, pídelo en gerencia.</p>
+    <input id="i-cedula" placeholder="V-12345678" autocomplete="username" autocapitalize="characters" enterkeyhint="next" />
+    <input id="i-pin" placeholder="Tu PIN" type="password" inputmode="numeric" autocomplete="current-password" enterkeyhint="go" />
+    <button class="btn" id="b-entrar">Entrar</button>
+  </div>
+
   <div class="card">
     <h2>Pedidos esperando camión</h2>
     <p class="hint">Cada pedido ya pasó por caja y administración. Aquí solo se arma la carga por ruta.</p>
@@ -109,7 +116,7 @@ document.getElementById("b-salir").addEventListener("click", () => {
 const parametros = new URLSearchParams(location.search);
 if (parametros.get("t")) localStorage.setItem("alpez_token_despacho", parametros.get("t"));
 const token = localStorage.getItem("alpez_token_despacho") || "";
-const estado = { rutas: [], manifiestos: [], abierto: null, tiendas: [] };
+const estado = { rutas: [], manifiestos: [], abierto: null, tiendas: [], formulario: null };
 
 const usd = (n) => "$" + Number(n || 0).toFixed(2);
 const escapar = (texto) => String(texto == null ? "" : texto).replace(/[&<>"']/g, (c) => (
@@ -147,31 +154,42 @@ async function api(ruta, opciones = {}) {
 function pintaSesion() {
   const quien = document.getElementById("sesion-quien");
   const salir = document.getElementById("b-salir");
+  const tarjeta = document.getElementById("tarjeta-sesion");
   if (trabajador.datos) {
     quien.innerHTML = `<b>${escapar(trabajador.datos.nombre)}</b>${escapar(trabajador.datos.cedula)} · ${escapar(trabajador.datos.cargo)}`;
     salir.style.display = "inline-block";
+    tarjeta.style.display = "none";
   } else {
     quien.textContent = "Entra con tu cédula y PIN (queda a tu nombre)";
     salir.style.display = "none";
+    tarjeta.style.display = "block";
   }
 }
 
 async function entrar() {
-  const cedula = prompt("Tu cédula (V-12345678):");
-  if (!cedula) return false;
-  const pin = prompt("Tu PIN de trabajo:");
-  if (!pin) return false;
+  const campoCedula = document.getElementById("i-cedula");
+  const campoPin = document.getElementById("i-pin");
+  const cedula = campoCedula.value.trim();
+  const pin = campoPin.value.trim();
+  if (!cedula || !pin) {
+    avisar("Escribe tu cédula y tu PIN.", true);
+    (cedula ? campoPin : campoCedula).focus();
+    return false;
+  }
   try {
     const datos = await api("/api/v1/alpez/apps/despacho/sesion", {
       method: "POST",
-      body: JSON.stringify({ cedula: cedula.trim(), pin: pin.trim() }),
+      body: JSON.stringify({ cedula, pin }),
     });
     localStorage.setItem("alpez_sesion_despacho", datos.sesion);
     trabajador.datos = datos.trabajador;
+    campoPin.value = "";
     pintaSesion();
     avisar(`Entró ${datos.trabajador.nombre}. Lo que hagas queda registrado con tu cédula.`);
     return true;
   } catch (e) {
+    campoPin.value = "";
+    campoPin.focus();
     avisar(e.message, true);
     return false;
   }
@@ -292,10 +310,20 @@ async function asignar(manifestId) {
 
 async function ver(manifestId) {
   const caja = document.getElementById(`paradas-${manifestId}`);
-  if (caja.dataset.abierto === "1") { caja.innerHTML = ""; caja.dataset.abierto = "0"; return; }
+  if (caja.dataset.abierto === "1") {
+    caja.innerHTML = "";
+    caja.dataset.abierto = "0";
+    estado.formulario = null;
+    return;
+  }
+  caja.dataset.abierto = "1";
+  await pintarParadas(manifestId);
+}
+
+async function pintarParadas(manifestId) {
+  const caja = document.getElementById(`paradas-${manifestId}`);
   try {
     const m = await api(`/api/v1/alpez/apps/despacho/manifiestos/${manifestId}`);
-    caja.dataset.abierto = "1";
     caja.innerHTML =
       m.hoja_picking_almacen.map((p) => `
         <div class="parada">
@@ -307,34 +335,91 @@ async function ver(manifestId) {
         <div class="parada">
           <span>#${p.orden_parada} <b>${p.tienda || p.cliente}</b>${p.documento ? ` · ${p.documento}` : ""}<br>
           <span style="color:var(--muted)">${p.cliente}${p.telefono ? " · " + p.telefono : ""}<br>${p.direccion}</span>
-          ${p.estado_entrega === "NO_ENTREGADO" ? `<br><span class="chip malo">NO ENTREGADO</span> ${p.motivo_novedad || ""}` : ""}</span>
+          ${p.estado_entrega === "NO_ENTREGADO" ? `<br><span class="chip malo">NO ENTREGADO</span> ${escapar(p.motivo_novedad || "")}` : ""}
+          ${p.estado_entrega === "ENTREGADO" && p.receptor ? `<br><span style="color:var(--muted)">Recibió: ${escapar(p.receptor)}${p.entregado_por ? " · entregó " + escapar(p.entregado_por) : ""}</span>` : ""}</span>
           ${p.estado_entrega === "ENTREGADO"
             ? `<span class="chip ok">ENTREGADO</span>`
-            : `<button class="btn mini" onclick="entregar('${manifestId}','${p.order_id}')">Entregar</button>`}
+            : (estado.formulario && estado.formulario.orderId === p.order_id
+              ? formEntrega(manifestId, p.order_id)
+              : `<button class="btn mini" onclick="abrirFormulario('${manifestId}','${p.order_id}')">Entregar</button>`)}
         </div>`).join("");
   } catch (e) {
     avisar(e.message, true);
   }
 }
 
-async function entregar(manifestId, orderId) {
-  const receptor = prompt("¿Quién recibió el pedido?", "");
-  if (receptor === null) return;
+function formEntrega(manifestId, orderId) {
+  return `
+    <div class="form">
+      <div class="rotulo">¿Quién recibió el pedido?</div>
+      <input placeholder="Nombre y apellido de quien recibe" value="${escapar(estado.formulario.receptor)}"
+        oninput="guardarReceptor(this.value)" onkeydown="if(event.key==='Enter')confirmarEntrega('${manifestId}','${orderId}')" />
+      <div class="acciones">
+        <button class="btn mini ok" onclick="confirmarEntrega('${manifestId}','${orderId}')">Confirmar entrega</button>
+        <button class="btn mini sec" onclick="cerrarFormulario('${manifestId}')">Cancelar</button>
+      </div>
+    </div>`;
+}
+
+function abrirFormulario(manifestId, orderId) {
+  estado.formulario = { orderId, receptor: "" };
+  pintarParadas(manifestId).then(() => {
+    const campo = document.querySelector(".form input");
+    if (campo) campo.focus();
+  });
+}
+
+function cerrarFormulario(manifestId) {
+  estado.formulario = null;
+  pintarParadas(manifestId);
+}
+
+function guardarReceptor(valor) {
+  if (estado.formulario) estado.formulario.receptor = valor;
+}
+
+async function confirmarEntrega(manifestId, orderId) {
+  const receptor = ((estado.formulario && estado.formulario.receptor) || "").trim();
+  if (!receptor) {
+    avisar("Escribe el nombre de quien recibió.", true);
+    const campo = document.querySelector(".form input");
+    if (campo) campo.focus();
+    return;
+  }
   try {
     await api(`/api/v1/alpez/apps/despacho/manifiestos/${manifestId}/entregar/${orderId}`, {
-      method: "POST", body: JSON.stringify({ receptor: receptor.trim() }),
+      method: "POST", body: JSON.stringify({ receptor }),
     });
-    avisar(`${orderId} marcado como entregado.`);
+    estado.formulario = null;
+    avisar(`${orderId} entregado a ${receptor}.${trabajador.datos ? "" : " Ojo: sin sesión no quedó tu cédula."}`);
+    await cargar();
     await ver(manifestId);
-    await ver(manifestId);
-    cargar();
   } catch (e) {
     avisar(e.message, true);
   }
 }
 
+document.getElementById("b-entrar").addEventListener("click", entrar);
+document.getElementById("i-cedula").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") document.getElementById("i-pin").focus();
+});
+document.getElementById("i-pin").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") entrar();
+});
+document.getElementById("sesion-quien").addEventListener("click", () => {
+  if (trabajador.datos) return;
+  document.getElementById("tarjeta-sesion").scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("i-cedula").focus();
+});
+document.getElementById("b-salir").addEventListener("click", () => {
+  localStorage.removeItem("alpez_sesion_despacho");
+  trabajador.datos = null;
+  pintaSesion();
+  avisar("Sesión cerrada.");
+});
+
 revisarSesion().then(cargar);
-setInterval(cargar, 30000);
+setInterval(() => { if (!estado.formulario) cargar(); }, 30000);
 </script>
 </body>
 </html>
