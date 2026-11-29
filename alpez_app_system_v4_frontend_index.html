@@ -198,6 +198,7 @@
   <button class="tab-btn" onclick="switchTab('rutas', this)">🚚 Analista Posteo y Rutas</button>
   <button class="tab-btn" onclick="switchTab('distribucion', this)">📦 Encargado Despacho / Almacén</button>
   <button class="tab-btn" onclick="switchTab('apps', this)">📱 Apps del equipo</button>
+  <button class="tab-btn" onclick="switchTab('seguridad', this)">🛡️ Auditoría y Seguridad</button>
 </div>
 
 <div class="container">
@@ -367,6 +368,61 @@
       <div id="apps-lista" style="margin-top:12px;">
         <p style="color:var(--muted);font-size:0.82rem;">Cargando apps…</p>
       </div>
+    </div>
+  </div>
+
+  <div id="seguridad" class="section">
+    <div class="banner">
+      🛡️ <strong>Quién tocó qué:</strong> cada cambio de costo queda con nombre, cédula, cargo y hora.
+      Si un trabajador baja un precio o se pasa del margen, el sistema lo marca como alerta.
+    </div>
+
+    <div class="grid">
+      <div class="card">
+        <span class="tag tag-red">CONTROL ANTI-FRAUDE</span>
+        <h3>Estado del sistema</h3>
+        <div id="seguridad-estado"><p style="color:var(--muted);font-size:0.82rem;">Verificando…</p></div>
+        <button class="btn" style="margin-top:10px;" onclick="refreshSeguridad()">Verificar ahora</button>
+      </div>
+
+      <div class="card">
+        <span class="tag tag-blue">PERSONAL</span>
+        <h3>Trabajadores registrados</h3>
+        <div id="personal-lista"><p style="color:var(--muted);font-size:0.82rem;">Cargando…</p></div>
+        <div style="margin-top:12px;border-top:1px dashed var(--border);padding-top:10px;">
+          <p style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">
+            Alta de personal: exige la clave de gerencia del servidor (ALPEZ_CLAVE_GERENCIA).
+          </p>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            <input id="p-cedula" placeholder="V-12345678" style="flex:1;min-width:120px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+            <input id="p-nombre" placeholder="Nombre y apellido" style="flex:2;min-width:160px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+            <select id="p-cargo" style="padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);"></select>
+            <input id="p-pin" placeholder="PIN 4-8 dígitos" inputmode="numeric" style="width:120px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+            <input id="p-clave" type="password" placeholder="Clave de gerencia" style="flex:1;min-width:140px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+            <button class="btn" style="width:auto;padding:9px 16px;" onclick="guardarTrabajador()">Guardar</button>
+          </div>
+          <div id="p-resultado" style="font-size:0.8rem;margin-top:8px;"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-red">AUDITORÍA DE PRECIOS</span>
+      <h3>Cambios de costo y variación</h3>
+      <p style="font-size:0.8rem;color:var(--muted);margin-top:4px;" id="precios-reglas"></p>
+      <div id="precios-tabla" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Sin cambios registrados.</p></div>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-blue">POR TRABAJADOR</span>
+      <h3>Resumen de actividad</h3>
+      <div id="precios-personal" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Sin datos todavía.</p></div>
+    </div>
+
+    <div class="card">
+      <span class="tag tag-red">ALERTAS</span>
+      <h3>Alertas de seguridad</h3>
+      <div id="alertas-lista" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Sin alertas.</p></div>
     </div>
   </div>
 
@@ -1016,6 +1072,7 @@
     document.querySelectorAll(".tab-btn").forEach(b => b.classList.remove("active"));
     document.getElementById(tabId).classList.add("active");
     if (btn) btn.classList.add("active");
+    if (tabId === "seguridad") refreshSeguridad();
   }
 
   async function refreshRegisters() {
@@ -1045,6 +1102,170 @@
     renderDispatch();
   }
 
+  async function refreshSeguridad() {
+    try {
+      const [seg, precios, personal] = await Promise.all([
+        api("/api/v1/alpez/seguridad"),
+        api("/api/v1/alpez/auditoria/precios"),
+        api("/api/v1/alpez/trabajadores"),
+      ]);
+      renderSeguridad(seg);
+      renderPrecios(precios);
+      renderPersonal(personal);
+      renderAlertas(seg.alertas || []);
+    } catch (e) {
+      document.getElementById("seguridad-estado").innerHTML =
+        `<p style="color:var(--accent);font-size:0.82rem;">No se pudo leer la auditoría: ${escapar(e.message)}</p>`;
+    }
+  }
+
+  function renderSeguridad(seg) {
+    const intacta = seg.integridad && seg.integridad.intact;
+    document.getElementById("seguridad-estado").innerHTML = `
+      <p style="font-size:0.86rem;margin-bottom:6px;">
+        ${intacta ? "✅" : "🚨"} Bitácora ${intacta ? "intacta" : "alterada"}
+        · <strong>${seg.bloques}</strong> bloques firmados
+      </p>
+      <ul style="font-size:0.8rem;color:var(--muted);margin:8px 0 0 16px;line-height:1.55;">
+        ${seg.controles.map(c => `<li>${escapar(c)}</li>`).join("")}
+      </ul>
+      <p style="font-size:0.76rem;color:var(--muted);margin-top:10px;">
+        Límites que conviene saber: ${seg.limites_conocidos.map(escapar).join(" ")}
+      </p>`;
+  }
+
+  function renderPrecios(datos) {
+    const reglas = datos.reglas || {};
+    document.getElementById("precios-reglas").textContent =
+      `Alerta automática: baja de costo, variación mayor al ${reglas.variacion_alerta_pct}% ` +
+      `o ${reglas.cambios_en_ventana} cambios del mismo producto en ${Math.round((reglas.ventana_seg || 0) / 60)} minutos.`;
+    const filas = datos.cambios || [];
+    document.getElementById("precios-tabla").innerHTML = filas.length
+      ? `<div style="overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+           <thead><tr style="text-align:left;color:var(--muted);">
+             <th style="padding:6px;">Hora</th><th style="padding:6px;">Producto</th>
+             <th style="padding:6px;">Antes</th><th style="padding:6px;">Después</th>
+             <th style="padding:6px;">Variación</th><th style="padding:6px;">Quién</th>
+             <th style="padding:6px;">Alerta</th>
+           </tr></thead><tbody>
+           ${filas.map(c => {
+             const sube = c.variacion_pct > 0;
+             const color = c.variacion_pct < 0 ? "#C0392B" : (c.variacion_pct > 25 ? "#B9770E" : "#1E8449");
+             const alertas = (c.alertas || []).map(a => a.tipo).join(", ");
+             return `<tr style="border-top:1px solid var(--border);">
+               <td style="padding:6px;">${escapar((c.cuando || "").slice(11, 19))}</td>
+               <td style="padding:6px;">${escapar(c.producto)}<br /><span style="color:var(--muted);">${escapar(c.sku)}</span></td>
+               <td style="padding:6px;">${money(c.costo_antes)}</td>
+               <td style="padding:6px;">${money(c.costo_despues)}</td>
+               <td style="padding:6px;color:${color};font-weight:700;">${sube ? "+" : ""}${Number(c.variacion_pct).toFixed(1)}%</td>
+               <td style="padding:6px;">${escapar(c.trabajador)}<br /><span style="color:var(--muted);">${escapar(c.cedula)} · ${escapar(c.cargo)}</span></td>
+               <td style="padding:6px;">${alertas ? `<span style="color:#C0392B;">${escapar(alertas)}</span>` : "—"}</td>
+             </tr>`;
+           }).join("")}
+           </tbody></table></div>`
+      : `<p style="color:var(--muted);font-size:0.82rem;">Sin cambios de costo desde que arrancó el servicio.</p>`;
+
+    const porPersona = datos.por_trabajador || [];
+    document.getElementById("precios-personal").innerHTML = porPersona.length
+      ? porPersona.map(f => `
+        <div style="display:flex;justify-content:space-between;gap:10px;align-items:center;
+                    padding:8px 0;border-bottom:1px dashed var(--border);font-size:0.82rem;">
+          <span><strong>${escapar(f.trabajador)}</strong> · ${escapar(f.cedula)} · ${escapar(f.cargo)}</span>
+          <span style="color:${f.alertas ? "#C0392B" : "#1E8449"};text-align:right;">
+            ${f.cambios} cambio(s) · ${f.alertas} alerta(s) · máx ${Number(f.mayor_variacion_pct).toFixed(1)}%
+          </span>
+        </div>`).join("")
+      : `<p style="color:var(--muted);font-size:0.82rem;">Todavía nadie ha cambiado un costo.</p>`;
+  }
+
+  function renderPersonal(datos) {
+    const lista = datos.trabajadores || [];
+    const cargos = datos.cargos || [];
+    const select = document.getElementById("p-cargo");
+    if (!select.dataset.listo) {
+      select.innerHTML = cargos.map(c => `<option value="${c.codigo}">${escapar(c.etiqueta)}${c.precios ? " (precios)" : ""}</option>`).join("");
+      select.dataset.listo = "1";
+    }
+    document.getElementById("personal-lista").innerHTML = lista.length
+      ? lista.map(t => `
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;
+                    padding:8px 0;border-bottom:1px dashed var(--border);font-size:0.82rem;">
+          <div>
+            <strong>${escapar(t.nombre)}</strong>
+            <span style="color:var(--muted);">· ${escapar(t.cedula)}</span>
+            <div style="color:var(--muted);margin-top:2px;">
+              ${t.cambios_precio} cambio(s) de costo · ${t.alertas} alerta(s)
+              ${t.ultima_sesion ? "· última entrada " + escapar(t.ultima_sesion.slice(0, 16).replace("T", " ")) : ""}
+            </div>
+          </div>
+          <div style="display:flex;align-items:center;gap:6px;flex-shrink:0;">
+            <span class="tag ${t.cargo === "GERENTE" || t.cargo === "ADMINISTRADOR" ? "tag-red" : "tag-blue"}">
+              ${escapar(t.cargo)}${t.activo ? "" : " · INACTIVO"}
+            </span>
+            <button class="btn" style="width:auto;padding:4px 10px;font-size:0.72rem;"
+                    onclick="darBaja('${escapar(t.cedula)}')">Baja</button>
+          </div>
+        </div>`).join("")
+      : `<p style="color:var(--muted);font-size:0.82rem;">
+           No hay personal cargado. Define ALPEZ_TRABAJADORES o entrega los datos aquí con la clave de gerencia.
+         </p>`;
+  }
+
+  function renderAlertas(alertas) {
+    const caja = document.getElementById("alertas-lista");
+    if (!alertas.length) {
+      caja.innerHTML = `<p style="color:var(--muted);font-size:0.82rem;">Sin alertas de seguridad.</p>`;
+      return;
+    }
+    caja.innerHTML = alertas.slice().reverse().map(a => `
+      <div style="padding:8px 0;border-bottom:1px dashed var(--border);font-size:0.82rem;">
+        <span style="color:#C0392B;font-weight:700;">${escapar(a.severity || "ALERTA")}</span>
+        ${escapar(a.reason || "")}
+        <div style="color:var(--muted);font-size:0.76rem;">${escapar((a.timestamp || "").slice(0, 19).replace("T", " "))}</div>
+      </div>`).join("");
+  }
+
+  async function guardarTrabajador() {
+    const caja = document.getElementById("p-resultado");
+    const cuerpo = {
+      cedula: document.getElementById("p-cedula").value.trim(),
+      nombre: document.getElementById("p-nombre").value.trim(),
+      cargo: document.getElementById("p-cargo").value,
+      pin: document.getElementById("p-pin").value.trim(),
+    };
+    caja.style.color = "";
+    caja.textContent = "Guardando…";
+    try {
+      const datos = await api("/api/v1/alpez/trabajadores", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Alpez-Clave": document.getElementById("p-clave").value.trim() },
+        body: JSON.stringify(cuerpo),
+      });
+      caja.style.color = "#1E8449";
+      caja.textContent = `Listo: ${datos.trabajador.nombre} (${datos.trabajador.cargo}).`;
+      ["p-cedula", "p-nombre", "p-pin"].forEach(id => { document.getElementById(id).value = ""; });
+      refreshSeguridad();
+    } catch (e) {
+      caja.style.color = "#C0392B";
+      caja.textContent = e.message;
+    }
+  }
+
+  async function darBaja(cedula) {
+    const clave = prompt(`Clave de gerencia para dar de baja a ${cedula}:`);
+    if (!clave) return;
+    try {
+      const datos = await api(`/api/v1/alpez/trabajadores/${encodeURIComponent(cedula)}`, {
+        method: "DELETE",
+        headers: { "X-Alpez-Clave": clave },
+      });
+      alert(`${datos.trabajador.nombre} quedó dado de baja. Sus cambios viejos siguen en la auditoría.`);
+      refreshSeguridad();
+    } catch (e) {
+      alert("No se pudo dar de baja: " + e.message);
+    }
+  }
+
   async function refreshLedger() {
     state.ledger = await api("/api/v1/alpez/ledger");
     renderLedger();
@@ -1052,6 +1273,7 @@
 
   async function refreshAll() {
     await Promise.all([refreshRegisters(), refreshAccounts(), refreshRoutes(), refreshDispatch(), refreshLedger()]);
+    refreshSeguridad();
   }
 
   function mostrarResultadoPedido(d) {

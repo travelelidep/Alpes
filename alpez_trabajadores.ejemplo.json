@@ -1,0 +1,14 @@
+[
+  {
+    "cedula": "V-12345678",
+    "nombre": "Nombre Apellido",
+    "cargo": "GERENTE",
+    "pin": "1234"
+  },
+  {
+    "cedula": "V-23456789",
+    "nombre": "Nombre Apellido",
+    "cargo": "ALMACENISTA",
+    "pin": "5678"
+  }
+]

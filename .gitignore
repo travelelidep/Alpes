@@ -3,3 +3,6 @@ __pycache__/
 server.log
 alpez_cuentas.json
 alpez_secreto_local.txt
+alpez_trabajadores.json
+alpez_clave_gerencia.txt
+alpez_estado.db

@@ -20,7 +20,8 @@ gateway imports the orchestrator by its full filename:
 - `alpez_app_system_v4_frontend_index.html` — single-page UI; all data comes from the API, no mock arrays.
 - `alpez_app_system_v4_schema.sql` — PostgreSQL DDL. Not wired to the app: state lives in memory or in the `alpez_state` snapshot row.
 - `alpez_tienda_consumidor.html` — tienda del público en `/tienda`.
-- `alpez_app_carga.html`, `alpez_app_despacho.html`, `alpez_app_ruta.html` — apps por rol en `/carga`, `/despacho`, `/ruta`.
+- `alpez_app_carga.html`, `alpez_app_despacho.html`, `alpez_app_ruta.html` — apps por rol en `/carga`, `/despacho`, `/ruta`; piden cédula + PIN y muestran quién está trabajando.
+- `alpez_trabajadores.ejemplo.json` — formato del archivo de personal para `ALPEZ_TRABAJADORES_ARCHIVO`.
 - `alpez_state_store.py` — snapshot persistence (Postgres/SQLite) used to survive restarts and serverless cold starts.
 - `api/index.py` + `vercel.json` — Vercel entrypoint: the same FastAPI app as a serverless function.
 
@@ -33,6 +34,8 @@ reloaded at the start of each request.
 
 - Postgres (Neon, Supabase): `postgres://...` DSN, needs `psycopg`.
 - SQLite: `sqlite:///path/file.db`, handy for testing the restart path locally.
+  `arrancar_alpez.sh` lo pone por defecto en `alpez_estado.db` (ignorado por git) cuando no hay DSN:
+  sin persistencia se pierde el personal y la auditoría de precios en cada reinicio.
 
 Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE`
 (SQLite), so two concurrent requests cannot overwrite each other's writes.
@@ -170,8 +173,8 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - `arrancar_alpez.sh` es la forma normal de levantar el servicio: exporta `ALPEZ_APPS_SECRETO`
   desde `alpez_secreto_local.txt` (permiso 600, ignorado por git), así reiniciar no cambia los
   links. Ese archivo es un secreto: no se copia fuera del servidor ni se sube al repositorio.
-- `AgenteApps.firmar()` redondea el vencimiento a medianoche; por eso el panel devuelve el mismo
-  texto de link durante todo el día en vez de uno nuevo en cada consulta.
+- `AgenteApps.firmar()` usa una fecha fija de vencimiento (`ALPEZ_LINKS_EXPIRAN`, por defecto
+  2027-12-31): mientras no pase, el panel devuelve exactamente el mismo texto de link todos los días.
 - Un token de un rol no abre otra app: cada HTML pide solo su propio prefijo
   (`/api/v1/alpez/apps/<rol>/...`). Los costos nunca salen en la tienda ni en el rastreo.
 - Cada app es instalable: el HTML pide `/api/v1/alpez/apps/<rol>/manifest.json?t=<token>` y ese
@@ -180,6 +183,34 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   `lat`/`lon` a `/api/v1/alpez/apps/ruta/manifiestos/{id}/posicion`. El cliente no ve coordenadas
   sueltas: ve un mapa (`OpenStreetMap embed`), la placa, el chofer, el teléfono y la distancia/ETA.
   Si el cliente no dio ubicación, se usa la dirección como referencia. Nada de seguimiento satelital.
+
+## Trabajadores, auditoría de precios y seguridad
+
+- Personal: `TRABAJADORES` (dict por cédula) se llena desde `ALPEZ_TRABAJADORES` (JSON inline) o
+  `ALPEZ_TRABAJADORES_ARCHIVO` (ruta). El PIN nunca se guarda en claro: `_hash_pin()` usa SHA-256
+  con sal por trabajador y `_trabajador_publico()` borra `pin_hash`/`sal` antes de responder.
+  Ver `alpez_trabajadores.ejemplo.json`.
+- Matriz de permisos: `CARGOS` (GERENTE, ADMINISTRADOR, ALMACENISTA, DESPACHADOR, CHOFER, CAJERO,
+  AUDITOR) define qué apps abre cada cargo y quién tiene `precios`. Solo gerencia y administración
+  cambian costos; el resto recibe 403 y el intento queda en la bitácora.
+- Sesión: `POST /api/v1/alpez/apps/<rol>/sesion` con cédula + PIN devuelve `<cedula>|<rol>|...`
+  firmado con HMAC-SHA256 (`ALPEZ_APPS_SECRETO`), válido 12 h. Viaja en `X-Alpez-Sesion` y
+  `GET /api/v1/alpez/sesion` la valida sin revelar el PIN. Cinco PIN malos bloquean la cédula 15 min.
+  La sesión es contexto, no la única barrera: el 403 del cargo se evalúa en el servidor.
+- Auditoría de precios: cada cambio de `costo` en la app de carga crea una fila en
+  `AUDITORIA_PRECIOS` con costo antes/después, variación %, cédula, nombre, cargo, IP y origen.
+  Se lee en `GET /api/v1/alpez/auditoria/precios` (cambios + resumen por trabajador + reglas).
+- Alertas automáticas (`VARIACION_ALERTA_PCT` 25%, `MAX_CAMBIOS_PRECIO_VENTANA` 3 en
+  `VENTANA_PRECIOS_SEG` 600 s): `BAJA_DE_PRECIO`, `VARIACION_FUERA_DE_RANGO`, `RAFAGA_DE_CAMBIOS`.
+  Se ven en la pestaña "Auditoría y Seguridad" y en `/api/v1/alpez/seguridad`.
+- Alta y baja de personal: `POST`/`DELETE /api/v1/alpez/trabajadores[/{cedula}]` exigen
+  `X-Alpez-Clave: $ALPEZ_CLAVE_GERENCIA`. Sin esa variable el endpoint responde 503: es la forma
+  de que un link repartido no sirva para inventar personal. Cada alta/baja se firma en el ledger.
+- Las entregas (`_marcar_entrega`) guardan el trabajador que confirmó: la hoja de ruta deja de ser
+  anónima.
+- `arrancar_alpez.sh` exporta `ALPEZ_CLAVE_GERENCIA` desde `alpez_clave_gerencia.txt` (600, fuera
+  de git) y fija `ALPEZ_DATABASE_URL=sqlite:///alpez_estado.db` si no hay DSN, para que el personal,
+  la auditoría y el ledger sobrevivan al reinicio.
 
 ## Invariants
 
@@ -193,6 +224,6 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 
 ## Notes
 
-- `Alpez_App_v4_Sistema_Completo_NOB.zip` is corrupt (binary bytes were replaced by UTF-8
-  replacement characters). Use the four extracted source files instead.
+- `Alpez_App_v4_Sistema_Completo_NOB.zip` llegó corrupto (los bytes binarios se reemplazaron por
+  caracteres de reemplazo UTF-8). La fuente buena son los archivos sueltos del repositorio.
 - The container has no emoji font, so emoji render as empty boxes in this environment only.

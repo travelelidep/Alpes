@@ -18,6 +18,7 @@ from pathlib import Path
 
 RAIZ = Path(__file__).parent
 FALLOS = []
+CLAVE_GERENCIA = ""
 
 
 def puerto_libre():
@@ -65,6 +66,18 @@ def main():
     entorno["ALPEZ_WHATSAPP_DESPACHO"] = "584140000000"
     entorno.pop("ALPEZ_CUENTAS", None)
     entorno["ALPEZ_CUENTAS_ARCHIVO"] = f"{carpeta}/sin_cuentas.json"
+    global CLAVE_GERENCIA
+    CLAVE_GERENCIA = "clave-prueba-2026"
+    entorno["ALPEZ_CLAVE_GERENCIA"] = CLAVE_GERENCIA
+    personal = [
+        {"cedula": "V-11223344", "nombre": "Gerencia Alpez", "cargo": "GERENTE", "pin": "2468"},
+        {"cedula": "V-55667788", "nombre": "Almacen Alpez", "cargo": "ALMACENISTA", "pin": "1357"},
+        {"cedula": "V-99001122", "nombre": "Auditor Alpez", "cargo": "AUDITOR", "pin": "9753"},
+    ]
+    archivo_personal = Path(carpeta) / "personal.json"
+    archivo_personal.write_text(json.dumps(personal), encoding="utf-8")
+    entorno.pop("ALPEZ_TRABAJADORES", None)
+    entorno["ALPEZ_TRABAJADORES_ARCHIVO"] = str(archivo_personal)
 
     proceso = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "alpez_app_system_v4_connector_api_gateway:app",
@@ -147,14 +160,27 @@ def main():
         estado, editado = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
                                {"stock": 44}, cabeceras=cab_carga)
         validar("sube el stock del producto", estado == 200 and editado["producto"]["stock"] == 44)
+        cab_gerente = dict(cab_carga)
+        estado, sesion_gerente = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                                       {"cedula": "V-11223344", "pin": "2468"})
+        validar("el gerente entra con su cédula y PIN",
+                estado == 200 and sesion_gerente["sesion"] and sesion_gerente["permisos"]["precios"])
+        cab_gerente["X-Alpez-Sesion"] = sesion_gerente["sesion"]
+        cab_almacen = dict(cab_carga)
+        estado, sesion_almacen = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                                        {"cedula": "V-55667788", "pin": "1357"})
+        validar("el almacenista entra pero sin permiso de precios",
+                estado == 200 and not sesion_almacen["permisos"]["precios"])
+        cab_almacen["X-Alpez-Sesion"] = sesion_almacen["sesion"]
+
         estado, nuevo = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
                               {"nombre": "Sardinas Alpez 170g", "costo": 9.60, "unidades_bulto": 24,
-                               "stock": 12, "peso_kg": 4.5, "pasillo": "P7-C"}, cabeceras=cab_carga)
+                               "stock": 12, "peso_kg": 4.5, "pasillo": "P7-C"}, cabeceras=cab_gerente)
         validar("carga un producto nuevo", estado == 200 and nuevo["producto"]["sku"], str(nuevo)[:160])
         estado, oculto = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
                                {"nombre": "Prueba interna NOB", "costo": 5, "unidades_bulto": 6,
                                 "stock": 1, "peso_kg": 3, "pasillo": "P9-Z", "publicado": False},
-                               cabeceras=cab_carga)
+                               cabeceras=cab_gerente)
         # Fotos de producto: carga las sube y el cliente las ve en la tienda
         foto_png = ("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4"
                     "nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==")
@@ -173,6 +199,88 @@ def main():
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
                           {"imagen": "javascript:alert(1)"}, cabeceras=cab_carga)
         validar("un link raro se rechaza", estado == 400)
+
+        # --- Auditoría de precios: quién cambió el costo y cuánto ---------------
+        print("\n[Auditoría de precios y personal]")
+        estado, catalogo_carga = pedir(base, "/api/v1/alpez/apps/carga/catalogo", cabeceras=cab_carga)
+        costo_original = next(p["costo"] for p in catalogo_carga["productos"] if p["sku"] == "ACE-VEG-1L")
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"costo": 1.10}, cabeceras=cab_carga)
+        validar("sin sesión no se toca el costo", estado == 401)
+
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"costo": 1.10}, cabeceras=cab_almacen)
+        validar("el almacenista no puede cambiar el costo", estado == 403)
+
+        estado, cambiado = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                                 {"costo": 1.10}, cabeceras=cab_gerente)
+        validar("el gerente sí cambia el costo", estado == 200 and cambiado["producto"]["costo"] == 1.10,
+                str(cambiado)[:160])
+
+        estado, auditoria = pedir(base, "/api/v1/alpez/auditoria/precios")
+        ultimo = (auditoria["cambios"] or [{}])[0]
+        tipos = {a["tipo"] for a in ultimo.get("alertas", [])}
+        validar("el cambio queda con nombre y cédula de quien lo hizo",
+                estado == 200 and ultimo.get("cedula") == "V-11223344"
+                and ultimo.get("trabajador") == "Gerencia Alpez" and ultimo.get("cargo") == "GERENTE",
+                str(ultimo)[:200])
+        validar("bajar el costo dispara alerta de fraude",
+                {"BAJA_DE_PRECIO", "BAJA_MAYOR_AL_50", "VARIACION_FUERA_DE_RANGO"} <= tipos, str(tipos))
+        reincidente = next((f for f in auditoria["por_trabajador"] if f["cedula"] == "V-55667788"), {})
+        validar("el resumen por trabajador suma los cambios",
+                any(f["cedula"] == "V-11223344" for f in auditoria["por_trabajador"]), str(reincidente)[:120])
+        validar("el intento del almacenista queda en las alertas",
+                any("Almacen Alpez" in a.get("reason", "") for a in auditoria["alertas"]))
+
+        estado, personal_api = pedir(base, "/api/v1/alpez/trabajadores")
+        validar("la gerencia ve el personal con su cargo", estado == 200 and len(personal_api["trabajadores"]) == 3)
+        validar("el PIN nunca sale del servidor", "pin_hash" not in json.dumps(personal_api))
+
+        estado, _ = pedir(base, "/api/v1/alpez/trabajadores", "POST",
+                          {"cedula": "V-33445566", "nombre": "Intruso Externo", "cargo": "GERENTE",
+                           "pin": "0000"})
+        validar("crear personal exige la clave de gerencia", estado == 401)
+        estado, alta = pedir(base, "/api/v1/alpez/trabajadores", "POST",
+                             {"cedula": "V-33445566", "nombre": "Despacho Norte", "cargo": "DESPACHADOR",
+                              "pin": "4821"}, cabeceras={"X-Alpez-Clave": CLAVE_GERENCIA})
+        validar("con la clave se da de alta al personal", estado == 200 and alta["trabajador"]["cargo"] == "DESPACHADOR")
+
+        sesion_falsa = sesion_gerente["sesion"][:-4] + "beef"
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"costo": 1.10}, cabeceras={**cab_carga, "X-Alpez-Sesion": sesion_falsa})
+        validar("una sesión falsificada no sirve", estado == 401)
+        estado, _ = pedir(base, "/api/v1/alpez/apps/despacho/manifiestos", "POST",
+                          {"route_id": "RUTA-NORTE"},
+                          cabeceras={"X-Alpez-Token": claves["despacho"]["token"],
+                                     "X-Alpez-Sesion": sesion_gerente["sesion"]})
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                          {"cedula": "V-99001122", "pin": "9753"})
+        validar("un auditor no entra a la app de carga", estado == 403)
+
+        for _ in range(5):
+            pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                  {"cedula": "V-99001122", "pin": "0000"})
+        estado, bloqueo = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                                {"cedula": "V-99001122", "pin": "9753"})
+        validar("cinco PIN malos bloquean la cédula", estado == 429, str(bloqueo)[:120])
+
+        estado, _ = pedir(base, "/api/v1/alpez/trabajadores/V-99001122", "DELETE")
+        validar("dar de baja sin la clave se rechaza", estado == 401)
+        estado, baja = pedir(base, "/api/v1/alpez/trabajadores/V-99001122", "DELETE",
+                             cabeceras={"X-Alpez-Clave": CLAVE_GERENCIA})
+        validar("con la clave se da de baja al personal", estado == 200, str(baja)[:120])
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
+                          {"cedula": "V-99001122", "pin": "9753"})
+        validar("quien fue dado de baja ya no entra", estado in (401, 429))
+
+        estado, seguridad = pedir(base, "/api/v1/alpez/seguridad")
+        validar("la bitácora sigue intacta tras los cambios",
+                estado == 200 and seguridad["integridad"]["intact"], str(seguridad.get("integridad")))
+        validar("el sistema informa sus controles", len(seguridad["controles"]) >= 5)
+
+        estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
+                          {"costo": costo_original}, cabeceras=cab_gerente)
+        validar("se restaura el costo original", estado == 200)
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
                           {"imagen": "data:image/png;base64," + "A" * 400001}, cabeceras=cab_carga)
         validar("una foto gigante se rechaza", estado == 400)

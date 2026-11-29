@@ -436,8 +436,10 @@ class AgenteApps:
     }
 
     def firmar(self, rol: str, secreto: str, dias: int = 180) -> str:
-        # Vence a medianoche: el texto del link no cambia en cada consulta del panel
-        expira = (int(time.time()) // 86400 + dias) * 86400
+        # Fecha fija de vencimiento: mientras no pase, el link sale idéntico todos los días.
+        # ALPEZ_LINKS_EXPIRAN (unix) permite moverla sin tocar código.
+        expira = int(os.environ.get("ALPEZ_LINKS_EXPIRAN", "") or 0) or 1830297600  # 2027-12-31
+
         firma = hmac.new(secreto.encode(), f"{rol}:{expira}".encode(), hashlib.sha256).hexdigest()[:40]
         return f"{rol}.{expira}.{firma}"
 

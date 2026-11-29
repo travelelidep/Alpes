@@ -16,6 +16,13 @@
     enlace.href = `/api/v1/alpez/apps/ruta/manifest.json?t=${encodeURIComponent(token)}`;
     document.head.appendChild(enlace);
   })();
+document.getElementById("sesion-quien").addEventListener("click", () => { if (!trabajador.datos) entrar(); });
+document.getElementById("b-salir").addEventListener("click", () => {
+  localStorage.removeItem("alpez_sesion_ruta");
+  trabajador.datos = null;
+  pintaSesion();
+  avisar("Sesión cerrada.");
+});
 </script>
 <title>Alpez Camión · hoja de ruta</title>
 <style>
@@ -30,6 +37,10 @@
   .logo { width: 38px; height: 38px; border-radius: 12px; background: #fff; color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 1.2rem; }
   h1 { font-size: 1.15rem; margin: 0; }
   .sub { font-size: .78rem; opacity: .9; margin-top: 2px; }
+  .sesion { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 10px; }
+  .sesion .quien { font-size: .78rem; line-height: 1.3; }
+  .sesion .quien b { display: block; font-size: .86rem; }
+
   main { padding: 14px; max-width: 780px; margin: 0 auto 90px; }
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 14px; margin-bottom: 12px; }
   .card h2 { font-size: .98rem; margin: 0 0 6px; }
@@ -63,6 +74,10 @@
       <div class="sub">Hoja de ruta, entregas y ubicación para el cliente</div>
     </div>
   </div>
+  <div class="sesion" id="sesion">
+    <div class="quien" id="sesion-quien">Sin sesión</div>
+    <button class="btn mini sec" id="b-salir" style="display:none">Salir</button>
+  </div>
 </header>
 
 <main>
@@ -90,6 +105,9 @@ const token = localStorage.getItem("alpez_token_ruta") || "";
 const estado = { manifiestos: [], actual: null, hoja: null, vigilancia: null };
 
 const usd = (n) => "$" + Number(n || 0).toFixed(2);
+const escapar = (texto) => String(texto == null ? "" : texto).replace(/[&<>"']/g, (c) => (
+  { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]
+));
 
 function avisar(texto, error) {
   const caja = document.getElementById("aviso");
@@ -100,15 +118,69 @@ function avisar(texto, error) {
   avisar.temporizador = setTimeout(() => { caja.style.display = "none"; }, 4500);
 }
 
+const sesionGuardada = () => localStorage.getItem("alpez_sesion_ruta") || "";
+const trabajador = { datos: null };
+
 async function api(ruta, opciones = {}) {
   const res = await fetch(ruta, {
     ...opciones,
-    headers: { "Content-Type": "application/json", "X-Alpez-Token": token, ...(opciones.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Alpez-Token": token,
+      ...(sesionGuardada() ? { "X-Alpez-Sesion": sesionGuardada() } : {}),
+      ...(opciones.headers || {}),
+    },
   });
   let datos = {};
   try { datos = await res.json(); } catch (e) { datos = {}; }
   if (!res.ok) throw new Error(datos.detail || ("Error " + res.status));
   return datos;
+}
+
+function pintaSesion() {
+  const quien = document.getElementById("sesion-quien");
+  const salir = document.getElementById("b-salir");
+  if (trabajador.datos) {
+    quien.innerHTML = `<b>${escapar(trabajador.datos.nombre)}</b>${escapar(trabajador.datos.cedula)} · ${escapar(trabajador.datos.cargo)}`;
+    salir.style.display = "inline-block";
+  } else {
+    quien.textContent = "Entra con tu cédula y PIN (queda a tu nombre)";
+    salir.style.display = "none";
+  }
+}
+
+async function entrar() {
+  const cedula = prompt("Tu cédula (V-12345678):");
+  if (!cedula) return false;
+  const pin = prompt("Tu PIN de trabajo:");
+  if (!pin) return false;
+  try {
+    const datos = await api("/api/v1/alpez/apps/ruta/sesion", {
+      method: "POST",
+      body: JSON.stringify({ cedula: cedula.trim(), pin: pin.trim() }),
+    });
+    localStorage.setItem("alpez_sesion_ruta", datos.sesion);
+    trabajador.datos = datos.trabajador;
+    pintaSesion();
+    avisar(`Entró ${datos.trabajador.nombre}. Lo que hagas queda registrado con tu cédula.`);
+    return true;
+  } catch (e) {
+    avisar(e.message, true);
+    return false;
+  }
+}
+
+async function revisarSesion() {
+  if (!sesionGuardada()) { pintaSesion(); return; }
+  try {
+    const datos = await api("/api/v1/alpez/sesion");
+    trabajador.datos = datos.activa ? datos.trabajador : null;
+    if (!datos.activa) localStorage.removeItem("alpez_sesion_ruta");
+  } catch (e) {
+    localStorage.removeItem("alpez_sesion_ruta");
+    trabajador.datos = null;
+  }
+  pintaSesion();
 }
 
 async function cargarManifiestos() {
@@ -240,7 +312,7 @@ document.getElementById("b-gps").addEventListener("click", () => {
   document.getElementById("gps-estado").textContent = "Pidiendo permiso de ubicación…";
 });
 
-cargarManifiestos();
+revisarSesion().then(cargarManifiestos);
 setInterval(() => { if (estado.actual) abrir(estado.actual); else cargarManifiestos(); }, 45000);
 </script>
 </body>

@@ -1,4 +1,7 @@
 import asyncio
+import hashlib
+import hmac
+import json
 import os
 import re
 import secrets
@@ -82,6 +85,28 @@ MAX_PEDIDOS_POR_IP = 8
 MAX_REGISTROS_POR_IP = 12
 VENTANA_LIMITE_SEG = 600
 
+CARGOS = {
+    "GERENTE": {"etiqueta": "Gerente", "apps": ["carga", "despacho", "ruta", "auditor"], "precios": True},
+    "ADMINISTRADOR": {"etiqueta": "Administrador", "apps": ["carga", "despacho", "auditor"], "precios": True},
+    "ALMACENISTA": {"etiqueta": "Almacenista", "apps": ["carga", "despacho"], "precios": False},
+    "DESPACHADOR": {"etiqueta": "Despachador", "apps": ["despacho"], "precios": False},
+    "CHOFER": {"etiqueta": "Chofer", "apps": ["ruta"], "precios": False},
+    "CAJERO": {"etiqueta": "Cajero", "apps": ["auditor"], "precios": False},
+    "AUDITOR": {"etiqueta": "Auditor", "apps": ["auditor", "despacho"], "precios": False},
+}
+# Personal de la distribuidora: cédula -> ficha con el PIN ya hasheado. Se puebla con
+# ALPEZ_TRABAJADORES (JSON) o alpez_trabajadores.json, y sobrevive en el snapshot.
+TRABAJADORES: Dict[str, Dict[str, Any]] = {}
+AUDITORIA_PRECIOS: List[Dict[str, Any]] = []
+_INTENTOS_PIN: Dict[str, List[float]] = {}
+_LIMITE_SESIONES: Dict[str, List[float]] = {}
+MAX_SESIONES_POR_IP = 15
+MAX_PIN_FALLOS = 5
+BLOQUEO_PIN_SEG = 900
+VARIACION_ALERTA_PCT = 25.0
+MAX_CAMBIOS_PRECIO_VENTANA = 3
+VENTANA_PRECIOS_SEG = 600
+
 # Tiendas registradas por el propio cliente: documento (RIF o cédula), nombre de la
 # tienda, teléfono y dirección. El despacho necesita el nombre y la dirección para
 # saber a dónde llevar la mercancía, así que el pedido sale de este registro.
@@ -107,6 +132,8 @@ def _capture_state():
         "posiciones": POSICIONES,
         "apps_secreto": APPS_SECRETO,
         "clientes_tienda": CLIENTES_TIENDA,
+        "trabajadores": TRABAJADORES,
+        "auditoria_precios": AUDITORIA_PRECIOS,
     }
 
 
@@ -118,6 +145,10 @@ def _restore_state(snapshot):
     POSICIONES.update(snapshot.get("posiciones") or {})
     CLIENTES_TIENDA.clear()
     CLIENTES_TIENDA.update(snapshot.get("clientes_tienda") or {})
+    for cedula, ficha in (snapshot.get("trabajadores") or {}).items():
+        TRABAJADORES.setdefault(cedula, ficha)
+    AUDITORIA_PRECIOS.clear()
+    AUDITORIA_PRECIOS.extend(snapshot.get("auditoria_precios") or [])
     sec.chain[:] = snapshot.get("ledger_chain", sec.chain)
     sec.alertas_seguridad[:] = snapshot.get("ledger_alerts", sec.alertas_seguridad)
     caja_agent.cajas = snapshot.get("cajas", caja_agent.cajas)
@@ -135,6 +166,20 @@ def _restore_state(snapshot):
     for sku, valores in INVENTARIO_ESQUEMA.items():
         normalizado.setdefault(sku, dict(valores))
     nob.inventario_nob = normalizado
+
+
+@app.middleware("http")
+async def cabeceras_seguridad(request: Request, call_next):
+    """Cabeceras mínimas contra clickjacking, sniffing y abuso de permisos del navegador."""
+    respuesta = await call_next(request)
+    respuesta.headers.setdefault("X-Content-Type-Options", "nosniff")
+    respuesta.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+    respuesta.headers.setdefault("Referrer-Policy", "same-origin")
+    respuesta.headers.setdefault("Permissions-Policy", "geolocation=(self), camera=(), microphone=()")
+    respuesta.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+    if request.url.path.startswith("/api/"):
+        respuesta.headers.setdefault("Cache-Control", "no-store")
+    return respuesta
 
 
 # El estado es global del proceso: serializar peticiones evita que dos de ellas
@@ -244,6 +289,203 @@ def _normalizar_documento(tipo_documento: str, documento: str) -> Dict[str, str]
     return {"tipo_documento": tipo, "documento": limpio}
 
 
+def _hash_pin(pin: str, sal: str) -> str:
+    return hashlib.sha256(f"{sal}:{pin}".encode("utf-8")).hexdigest()
+
+
+def _ficha_trabajador(entrada: Dict[str, Any]) -> Dict[str, Any]:
+    """Valida una ficha de personal y la deja con el PIN hasheado, nunca en claro."""
+    cedula = _normalizar_documento("CEDULA", str(entrada.get("cedula", "")))["documento"]
+    nombre = " ".join(str(entrada.get("nombre", "")).split())
+    if len(nombre) < 5:
+        raise ValueError("Cada trabajador necesita nombre y apellido.")
+    cargo = str(entrada.get("cargo", "")).strip().upper()
+    if cargo not in CARGOS:
+        raise ValueError(f"Cargo desconocido para {nombre}: {cargo}. Usa {', '.join(CARGOS)}.")
+    pin = str(entrada.get("pin", "")).strip()
+    if not pin.isdigit() or not 4 <= len(pin) <= 8:
+        raise ValueError(f"El PIN de {nombre} debe tener entre 4 y 8 dígitos.")
+    sal = entrada.get("sal") or secrets.token_hex(8)
+    return {
+        "cedula": cedula,
+        "nombre": nombre,
+        "cargo": cargo,
+        "activo": bool(entrada.get("activo", True)),
+        "sal": sal,
+        "pin_hash": entrada.get("pin_hash") or _hash_pin(pin, sal),
+        "creado_en": entrada.get("creado_en") or datetime.utcnow().isoformat(),
+        "cambios_precio": int(entrada.get("cambios_precio", 0)),
+        "alertas": int(entrada.get("alertas", 0)),
+        "ultima_sesion": entrada.get("ultima_sesion", ""),
+        "ultima_ip": entrada.get("ultima_ip", ""),
+    }
+
+
+def cargar_trabajadores() -> Dict[str, Dict[str, Any]]:
+    """Lee el personal de ALPEZ_TRABAJADORES (JSON) o de alpez_trabajadores.json."""
+    crudo = os.environ.get("ALPEZ_TRABAJADORES", "").strip()
+    if not crudo:
+        ruta = Path(os.environ.get("ALPEZ_TRABAJADORES_ARCHIVO", "alpez_trabajadores.json"))
+        if ruta.exists():
+            crudo = ruta.read_text(encoding="utf-8")
+    if not crudo:
+        return {}
+    try:
+        datos = json.loads(crudo)
+    except json.JSONDecodeError as exc:
+        print(f"[alpez] ALPEZ_TRABAJADORES no es JSON válido ({exc}); no se carga personal.")
+        return {}
+    if isinstance(datos, dict):
+        datos = datos.get("trabajadores", [])
+    fichas = {}
+    for entrada in datos:
+        try:
+            ficha = _ficha_trabajador(entrada)
+        except ValueError as exc:
+            print(f"[alpez] trabajador ignorado: {exc}")
+            continue
+        fichas[ficha["cedula"]] = ficha
+    return fichas
+
+
+def _firmar_sesion(cedula: str, rol: str, horas: int = 12) -> str:
+    expira = int(time.time()) + horas * 3600
+    cuerpo = f"{cedula}|{rol}|{expira}"
+    firma = hmac.new(APPS_SECRETO.encode("utf-8"), cuerpo.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    return f"{cuerpo}|{firma}"
+
+
+def _validar_sesion(token: str, rol: str = "") -> Dict[str, Any]:
+    partes = (token or "").split("|")
+    if len(partes) != 4:
+        raise HTTPException(status_code=401, detail="Entra con tu cédula y PIN para hacer esto.")
+    cedula, rol_token, expira, firma = partes
+    cuerpo = f"{cedula}|{rol_token}|{expira}"
+    esperado = hmac.new(APPS_SECRETO.encode("utf-8"), cuerpo.encode("utf-8"), hashlib.sha256).hexdigest()[:32]
+    if not hmac.compare_digest(firma, esperado):
+        raise HTTPException(status_code=401, detail="La sesión no es válida. Vuelve a entrar con tu cédula y PIN.")
+    if not expira.isdigit() or int(expira) < time.time():
+        raise HTTPException(status_code=401, detail="La sesión venció. Vuelve a entrar con tu cédula y PIN.")
+    if rol and rol_token != rol:
+        raise HTTPException(status_code=401, detail="Esta sesión no es para esta app.")
+    trabajador = TRABAJADORES.get(cedula)
+    if trabajador is None or not trabajador.get("activo", True):
+        raise HTTPException(status_code=401, detail="Ese trabajador ya no está activo en la distribuidora.")
+    if rol and rol not in CARGOS[trabajador["cargo"]]["apps"]:
+        raise HTTPException(status_code=403, detail="Tu cargo no tiene acceso a esta app.")
+    return trabajador
+
+
+def _sesion_opcional(request: Request, rol: str) -> Optional[Dict[str, Any]]:
+    token = request.headers.get("x-alpez-sesion", "").strip()
+    if not token:
+        return None
+    return _validar_sesion(token, rol)
+
+
+def _exigir_sesion(request: Request, rol: str) -> Dict[str, Any]:
+    trabajador = _sesion_opcional(request, rol)
+    if trabajador is None:
+        raise HTTPException(
+            status_code=401,
+            detail="Entra con tu cédula y PIN: así queda registrado quién cambió el precio.",
+        )
+    return trabajador
+
+
+def _permisos(trabajador: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+    if trabajador is None:
+        return {"precios": False, "apps": [], "cargo": "", "etiqueta": ""}
+    cargo = CARGOS[trabajador["cargo"]]
+    return {"precios": cargo["precios"], "apps": cargo["apps"], "cargo": trabajador["cargo"],
+            "etiqueta": cargo["etiqueta"]}
+
+
+def _trabajador_publico(trabajador: Dict[str, Any]) -> Dict[str, Any]:
+    return {k: v for k, v in trabajador.items() if k not in ("pin_hash", "sal")}
+
+
+def _registrar_auditoria_precio(trabajador, sku: str, producto: str, antes: float, despues: float,
+                                ip: str, origen: str) -> Dict[str, Any]:
+    """Deja rastro del cambio y marca la alerta cuando la variación es sospechosa."""
+    variacion = round((despues - antes) / antes * 100, 2) if antes else 100.0
+    ahora = time.time()
+    previos = [c for c in AUDITORIA_PRECIOS
+               if c["cedula"] == trabajador["cedula"] and c["sku"] == sku
+               and ahora - c["_marca"] < VENTANA_PRECIOS_SEG]
+    alertas = []
+    if despues < antes:
+        alertas.append({
+            "tipo": "BAJA_DE_PRECIO",
+            "severidad": "ALTA",
+            "detalle": f"Bajó el costo {abs(variacion):.0f}% (${antes:.2f} → ${despues:.2f}).",
+        })
+    if despues < antes * 0.5:
+        alertas.append({
+            "tipo": "BAJA_MAYOR_AL_50",
+            "severidad": "CRITICA",
+            "detalle": "El costo nuevo es menos de la mitad del anterior: revisar antes de vender.",
+        })
+    if abs(variacion) >= VARIACION_ALERTA_PCT:
+        alertas.append({
+            "tipo": "VARIACION_FUERA_DE_RANGO",
+            "severidad": "ALTA",
+            "detalle": f"Variación de {variacion:+.1f}% supera el {VARIACION_ALERTA_PCT:.0f}% permitido sin revisión.",
+        })
+    if len(previos) + 1 >= MAX_CAMBIOS_PRECIO_VENTANA:
+        alertas.append({
+            "tipo": "RAFAGA_DE_CAMBIOS",
+            "severidad": "MEDIA",
+            "detalle": f"{len(previos) + 1} cambios de precio del mismo producto en menos de 10 minutos.",
+        })
+
+    registro = {
+        "id": f"PRECIO-{uuid.uuid4().hex[:6].upper()}",
+        "sku": sku,
+        "producto": producto,
+        "costo_antes": round(antes, 2),
+        "costo_despues": round(despues, 2),
+        "variacion_pct": variacion,
+        "cedula": trabajador["cedula"],
+        "trabajador": trabajador["nombre"],
+        "cargo": trabajador["cargo"],
+        "ip": ip,
+        "origen": origen,
+        "cuando": datetime.utcnow().isoformat(),
+        "alertas": alertas,
+        "_marca": ahora,
+    }
+    AUDITORIA_PRECIOS.append(registro)
+    del AUDITORIA_PRECIOS[:-400]
+    trabajador["cambios_precio"] = trabajador.get("cambios_precio", 0) + 1
+    if alertas:
+        trabajador["alertas"] = trabajador.get("alertas", 0) + len(alertas)
+        for alerta in alertas:
+            sec.alertas_seguridad.append({
+                "severity": alerta["severidad"],
+                "reason": f"{alerta['detalle']} Producto {producto} ({sku}).",
+                "trabajador": trabajador["nombre"],
+                "cedula": trabajador["cedula"],
+                "timestamp": datetime.utcnow().isoformat(),
+            })
+    sec.registrar_evento_blindado({
+        "evento": "CAMBIO_PRECIO",
+        "sku": sku,
+        "costo_antes": round(antes, 2),
+        "costo_despues": round(despues, 2),
+        "variacion_pct": variacion,
+        "trabajador": trabajador["nombre"],
+        "cedula": trabajador["cedula"],
+        "cargo": trabajador["cargo"],
+        "ip": ip,
+        "alertas": [a["tipo"] for a in alertas],
+    })
+    return registro
+
+
+TRABAJADORES.update(cargar_trabajadores())
+
+
 class TiendaGeoIn(BaseModel):
     lat: float
     lon: float
@@ -252,6 +494,19 @@ class TiendaGeoIn(BaseModel):
 class TiendaItemIn(BaseModel):
     sku: str
     qty: int
+
+class SesionIn(BaseModel):
+    cedula: str
+    pin: str
+
+
+class TrabajadorIn(BaseModel):
+    cedula: str
+    nombre: str
+    cargo: str
+    pin: str
+    activo: bool = True
+
 
 class ClienteTiendaIn(BaseModel):
     tipo_documento: str
@@ -442,7 +697,8 @@ def _manifest(manifest_id: str):
     return None
 
 
-def _marcar_entrega(manifest_id: str, order_id: str, receptor: str = "", nota: str = "") -> dict:
+def _marcar_entrega(manifest_id: str, order_id: str, receptor: str = "", nota: str = "",
+                    trabajador: Optional[Dict[str, Any]] = None) -> dict:
     manifest = _manifest(manifest_id)
     if manifest is None:
         raise HTTPException(status_code=404, detail="Manifiesto no encontrado.")
@@ -453,11 +709,16 @@ def _marcar_entrega(manifest_id: str, order_id: str, receptor: str = "", nota: s
         parada["entregado_en"] = datetime.utcnow().isoformat()
         parada["receptor"] = receptor
         parada["nota_entrega"] = nota
+        parada["entregado_por"] = trabajador["nombre"] if trabajador else ""
+        parada["entregado_por_cedula"] = trabajador["cedula"] if trabajador else ""
         sec.registrar_evento_blindado({
             "evento": "ENTREGA_CONFIRMADA",
             "manifest_id": manifest_id,
             "order_id": order_id,
             "receptor": receptor,
+            "trabajador": trabajador["nombre"] if trabajador else "",
+            "cedula": trabajador["cedula"] if trabajador else "",
+            "cargo": trabajador["cargo"] if trabajador else "",
             "timestamp": datetime.utcnow().isoformat(),
         })
         return {"status": "ENTREGADO", "order_id": order_id, "manifest_id": manifest_id,
@@ -577,6 +838,234 @@ def referral_summary(request: Request):
     for manifest in GENERATED_MANIFESTS:
         pedidos.extend(manifest.get("hoja_ruta_paradas", []))
     return {"base_url": base_url, "referidos": referidos_agent.resumen(base_url, pedidos)}
+
+
+def _clave_gerencia() -> str:
+    return os.environ.get("ALPEZ_CLAVE_GERENCIA", "").strip()
+
+
+def _exigir_clave_gerencia(request: Request) -> None:
+    clave = _clave_gerencia()
+    if not clave:
+        raise HTTPException(
+            status_code=503,
+            detail="Define ALPEZ_CLAVE_GERENCIA en el servidor para poder administrar el personal.",
+        )
+    if not hmac.compare_digest(request.headers.get("x-alpez-clave", ""), clave):
+        ip = request.client.host if request.client else "desconocida"
+        sec.registrar_evento_blindado({"evento": "CLAVE_GERENCIA_RECHAZADA", "ip": ip})
+        sec.alertas_seguridad.append({
+            "severity": "CRITICA",
+            "reason": f"Intento de tocar el personal sin la clave de gerencia desde {ip}.",
+            "timestamp": datetime.utcnow().isoformat(),
+        })
+        raise HTTPException(status_code=401, detail="La clave de gerencia no coincide.")
+
+
+@app.post("/api/v1/alpez/apps/{rol}/sesion")
+def abrir_sesion(rol: str, payload: SesionIn, request: Request):
+    """Cada trabajador entra con su cédula y PIN; la sesión firmada dice quién hizo qué."""
+    if rol not in ("carga", "despacho", "ruta", "auditor"):
+        raise HTTPException(status_code=404, detail="Esa app no existe.")
+    ip = request.client.host if request.client else "desconocida"
+    ahora = time.time()
+    recientes = [t for t in _LIMITE_SESIONES.get(ip, []) if ahora - t < VENTANA_LIMITE_SEG]
+    if len(recientes) >= MAX_SESIONES_POR_IP:
+        raise HTTPException(status_code=429, detail="Demasiados intentos desde este dispositivo. Espera unos minutos.")
+    _LIMITE_SESIONES[ip] = recientes + [ahora]
+
+    try:
+        cedula = _normalizar_documento("CEDULA", payload.cedula)["documento"]
+    except HTTPException:
+        raise HTTPException(status_code=401, detail="Cédula o PIN incorrecto.")
+
+    intentos = [t for t in _INTENTOS_PIN.get(cedula, []) if ahora - t < BLOQUEO_PIN_SEG]
+    if len(intentos) >= MAX_PIN_FALLOS:
+        sec.registrar_evento_blindado({
+            "evento": "ACCESO_BLOQUEADO",
+            "cedula": cedula,
+            "app": rol,
+            "ip": ip,
+            "intentos": len(intentos),
+        })
+        raise HTTPException(
+            status_code=429,
+            detail="Demasiados PIN incorrectos. Por seguridad, espera 15 minutos antes de intentar otra vez.",
+        )
+
+    trabajador = TRABAJADORES.get(cedula)
+    if trabajador is None or not trabajador.get("activo", True) or not hmac.compare_digest(
+            trabajador["pin_hash"], _hash_pin(payload.pin.strip(), trabajador["sal"])):
+        _INTENTOS_PIN[cedula] = intentos + [ahora]
+        sec.registrar_evento_blindado({
+            "evento": "ACCESO_RECHAZADO",
+            "cedula": cedula,
+            "app": rol,
+            "ip": ip,
+            "intentos": len(intentos) + 1,
+        })
+        sec.alertas_seguridad.append({
+            "severity": "ALTA" if len(intentos) + 1 >= 3 else "MEDIA",
+            "reason": f"PIN incorrecto en la app {rol} para la cédula {cedula}.",
+            "timestamp": datetime.utcnow().isoformat(),
+        })
+        raise HTTPException(status_code=401, detail="Cédula o PIN incorrecto.")
+
+    if rol not in CARGOS[trabajador["cargo"]]["apps"]:
+        raise HTTPException(
+            status_code=403,
+            detail=f"Tu cargo ({CARGOS[trabajador['cargo']]['etiqueta']}) no tiene acceso a esta app.",
+        )
+
+    _INTENTOS_PIN[cedula] = []
+    trabajador["ultima_sesion"] = datetime.utcnow().isoformat()
+    trabajador["ultima_ip"] = ip
+    sec.registrar_evento_blindado({
+        "evento": "SESION_ABIERTA",
+        "trabajador": trabajador["nombre"],
+        "cedula": cedula,
+        "cargo": trabajador["cargo"],
+        "app": rol,
+        "ip": ip,
+    })
+    return {
+        "sesion": _firmar_sesion(cedula, rol),
+        "trabajador": _trabajador_publico(trabajador),
+        "permisos": _permisos(trabajador),
+        "vence_en_horas": 12,
+    }
+
+
+@app.get("/api/v1/alpez/sesion")
+def ver_sesion(request: Request):
+    token = request.headers.get("x-alpez-sesion", "").strip()
+    if not token:
+        return {"activa": False, "trabajador": None, "permisos": _permisos(None)}
+    trabajador = _validar_sesion(token)
+    return {"activa": True, "trabajador": _trabajador_publico(trabajador), "permisos": _permisos(trabajador)}
+
+
+@app.get("/api/v1/alpez/trabajadores")
+def listar_trabajadores():
+    """Personal con su actividad: la gerencia ve quién tocó precios y cuántas alertas lleva."""
+    return {
+        "trabajadores": sorted(
+            (_trabajador_publico(t) for t in TRABAJADORES.values()),
+            key=lambda t: (t["cargo"], t["nombre"]),
+        ),
+        "cargos": [{"codigo": k, **v} for k, v in CARGOS.items()],
+        "clave_configurada": bool(_clave_gerencia()),
+        "reglas_precio": {
+            "variacion_alerta_pct": VARIACION_ALERTA_PCT,
+            "cambios_en_ventana": MAX_CAMBIOS_PRECIO_VENTANA,
+            "ventana_seg": VENTANA_PRECIOS_SEG,
+            "pin_fallos_para_bloqueo": MAX_PIN_FALLOS,
+            "bloqueo_seg": BLOQUEO_PIN_SEG,
+        },
+    }
+
+
+@app.post("/api/v1/alpez/trabajadores")
+def guardar_trabajador(payload: TrabajadorIn, request: Request):
+    """Alta o cambio de personal. Exige la clave de gerencia: sin ella no se toca el registro."""
+    _exigir_clave_gerencia(request)
+    try:
+        ficha = _ficha_trabajador(payload.model_dump())
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+    existente = TRABAJADORES.get(ficha["cedula"])
+    if existente:
+        ficha.update({
+            "creado_en": existente.get("creado_en", ficha["creado_en"]),
+            "cambios_precio": existente.get("cambios_precio", 0),
+            "alertas": existente.get("alertas", 0),
+            "ultima_sesion": existente.get("ultima_sesion", ""),
+            "ultima_ip": existente.get("ultima_ip", ""),
+        })
+    TRABAJADORES[ficha["cedula"]] = ficha
+    sec.registrar_evento_blindado({
+        "evento": "PERSONAL_GUARDADO",
+        "cedula": ficha["cedula"],
+        "nombre": ficha["nombre"],
+        "cargo": ficha["cargo"],
+        "activo": ficha["activo"],
+    })
+    return {"status": "TRABAJADOR_GUARDADO", "trabajador": _trabajador_publico(ficha)}
+
+
+@app.delete("/api/v1/alpez/trabajadores/{cedula}")
+def dar_baja_trabajador(cedula: str, request: Request):
+    """Baja de personal: deja de poder entrar y sus cambios viejos siguen en la auditoría."""
+    _exigir_clave_gerencia(request)
+    documento = _normalizar_documento("CEDULA", cedula)["documento"]
+    ficha = TRABAJADORES.pop(documento, None)
+    if ficha is None:
+        raise HTTPException(status_code=404, detail="Ese trabajador no está registrado.")
+    ficha["activo"] = False
+    sec.registrar_evento_blindado({
+        "evento": "PERSONAL_BAJA",
+        "cedula": documento,
+        "nombre": ficha["nombre"],
+        "cargo": ficha["cargo"],
+        "cambios_precio": ficha.get("cambios_precio", 0),
+    })
+    return {"status": "TRABAJADOR_DADO_DE_BAJA", "trabajador": _trabajador_publico(ficha)}
+
+
+@app.get("/api/v1/alpez/auditoria/precios")
+def auditoria_precios():
+    """Cambios de costo con nombre y cédula de quien los hizo, más las alertas."""
+    por_trabajador = {}
+    for cambio in AUDITORIA_PRECIOS:
+        fila = por_trabajador.setdefault(cambio["cedula"], {
+            "cedula": cambio["cedula"],
+            "trabajador": cambio["trabajador"],
+            "cargo": cambio["cargo"],
+            "cambios": 0,
+            "alertas": 0,
+            "mayor_variacion_pct": 0.0,
+            "ultimo_cambio": "",
+        })
+        fila["cambios"] += 1
+        fila["alertas"] += len(cambio["alertas"])
+        fila["mayor_variacion_pct"] = max(fila["mayor_variacion_pct"], abs(cambio["variacion_pct"]))
+        fila["ultimo_cambio"] = cambio["cuando"]
+    return {
+        "cambios": [{k: v for k, v in c.items() if k != "_marca"} for c in reversed(AUDITORIA_PRECIOS[-60:])],
+        "por_trabajador": sorted(por_trabajador.values(), key=lambda f: f["alertas"], reverse=True),
+        "alertas": sec.alertas_seguridad[-30:],
+        "reglas": {
+            "variacion_alerta_pct": VARIACION_ALERTA_PCT,
+            "cambios_en_ventana": MAX_CAMBIOS_PRECIO_VENTANA,
+            "ventana_seg": VENTANA_PRECIOS_SEG,
+        },
+    }
+
+
+@app.get("/api/v1/alpez/seguridad")
+def estado_seguridad():
+    """Lo que el sistema sí controla, sin promesas de marketing."""
+    integridad = sec.verificar_integridad_total()
+    return {
+        "integridad": integridad,
+        "bloques": len(sec.chain),
+        "alertas": sec.alertas_seguridad[-15:],
+        "controles": [
+            "Cada trabajador entra con cédula y PIN; el PIN se guarda con sal y SHA-256, nunca en claro.",
+            "La sesión va firmada con HMAC-SHA256 y vence a las 12 horas; otra app o otro rol no la aceptan.",
+            f"{MAX_PIN_FALLOS} PIN incorrectos bloquean la cédula {BLOQUEO_PIN_SEG // 60} minutos.",
+            "Solo gerencia y administración cambian costos; los demás cargos reciben 403 y queda el intento en la bitácora.",
+            "Cada cambio de precio queda encadenado en la bitácora SHA-256 con nombre, cédula, cargo, IP y variación.",
+            f"Alertas automáticas por baja de precio, variación mayor al {VARIACION_ALERTA_PCT:.0f}% o ráfaga de cambios.",
+            "Cabeceras anti clickjacking y anti sniffing en todas las respuestas; las API no se cachean.",
+            "Límite de pedidos y de intentos de sesión por IP para frenar fuerza bruta y pedidos masivos.",
+        ],
+        "limites_conocidos": [
+            "El panel de gerencia no pide clave para ver y muestra nombres y cédulas del personal: "
+            "protégelo con red privada o proxy con login.",
+            "El límite por IP vive en memoria del proceso; con varios procesos cada uno cuenta aparte.",
+        ],
+    }
 
 
 @app.post("/api/v1/alpez/tienda/clientes")
@@ -1043,6 +1532,30 @@ def carga_actualizar(sku: str, payload: CargaProductoPatch, request: Request):
     if "imagen" in cambios:
         cambios["imagen"] = _validar_imagen(cambios["imagen"])
 
+    ip = request.client.host if request.client else "desconocida"
+    trabajador = _sesion_opcional(request, "carga")
+    if "costo" in cambios:
+        trabajador = _exigir_sesion(request, "carga")
+        if not CARGOS[trabajador["cargo"]]["precios"]:
+            sec.registrar_evento_blindado({
+                "evento": "CAMBIO_PRECIO_RECHAZADO",
+                "sku": sku,
+                "trabajador": trabajador["nombre"],
+                "cedula": trabajador["cedula"],
+                "cargo": trabajador["cargo"],
+                "ip": ip,
+            })
+            sec.alertas_seguridad.append({
+                "severity": "ALTA",
+                "reason": f"{trabajador['nombre']} ({trabajador['cargo']}) intentó cambiar el costo de {sku}.",
+                "timestamp": datetime.utcnow().isoformat(),
+            })
+            raise HTTPException(
+                status_code=403,
+                detail="Tu cargo no puede cambiar costos. Pídeselo a gerencia: el intento quedó registrado.",
+            )
+
+    costo_antes = float(data["costo"])
     for campo, valor in cambios.items():
         data[campo] = valor
     resumen = _cambios_para_bitacora(cambios)
@@ -1050,8 +1563,15 @@ def carga_actualizar(sku: str, payload: CargaProductoPatch, request: Request):
         "evento": "CAMBIO_PRODUCTO_APP_CARGA",
         "sku": sku,
         "cambios": resumen,
+        "trabajador": trabajador["nombre"] if trabajador else "",
+        "cedula": trabajador["cedula"] if trabajador else "",
+        "cargo": trabajador["cargo"] if trabajador else "",
+        "ip": ip,
         "timestamp": datetime.utcnow().isoformat(),
     })
+    if "costo" in cambios:
+        _registrar_auditoria_precio(trabajador, sku, data["nombre"], costo_antes,
+                                    float(cambios["costo"]), ip, "APP_CARGA")
     nob.sync_to_nob("ACTUALIZACION_PRODUCTO", {"sku": sku, "cambios": resumen})
     return {"producto": _fila_carga(sku, data)}
 
@@ -1063,6 +1583,14 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
         raise HTTPException(status_code=400, detail="El producto necesita un nombre.")
     if payload.costo <= 0 or payload.unidades_bulto < 1:
         raise HTTPException(status_code=400, detail="Costo y unidades por bulto deben ser mayores que cero.")
+
+    ip = request.client.host if request.client else "desconocida"
+    trabajador = _exigir_sesion(request, "carga")
+    if not CARGOS[trabajador["cargo"]]["precios"]:
+        raise HTTPException(
+            status_code=403,
+            detail="Tu cargo no puede fijar el costo de un producto nuevo. Pídeselo a gerencia.",
+        )
 
     imagen = _validar_imagen(payload.imagen)
     sku = _sku_libre(payload.nombre)
@@ -1084,8 +1612,29 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
         "sku": sku,
         "nombre": payload.nombre,
         "costo": payload.costo,
+        "trabajador": trabajador["nombre"],
+        "cedula": trabajador["cedula"],
+        "cargo": trabajador["cargo"],
+        "ip": ip,
         "timestamp": datetime.utcnow().isoformat(),
     })
+    AUDITORIA_PRECIOS.append({
+        "id": f"PRECIO-{uuid.uuid4().hex[:6].upper()}",
+        "sku": sku,
+        "producto": payload.nombre.strip(),
+        "costo_antes": 0.0,
+        "costo_despues": round(payload.costo, 2),
+        "variacion_pct": 100.0,
+        "cedula": trabajador["cedula"],
+        "trabajador": trabajador["nombre"],
+        "cargo": trabajador["cargo"],
+        "ip": ip,
+        "origen": "ALTA_PRODUCTO",
+        "cuando": datetime.utcnow().isoformat(),
+        "alertas": [],
+        "_marca": time.time(),
+    })
+    trabajador["cambios_precio"] = trabajador.get("cambios_precio", 0) + 1
     nob.sync_to_nob("ALTA_PRODUCTO", {"sku": sku, "nombre": payload.nombre})
     return {"producto": _fila_carga(sku, nob.inventario_nob[sku])}
 
@@ -1146,7 +1695,11 @@ def despacho_cola(request: Request):
 @app.post("/api/v1/alpez/apps/despacho/manifiestos")
 def despacho_crear_manifiesto(payload: ManifiestoIn, request: Request):
     _exigir_app(request, "despacho")
+    trabajador = _sesion_opcional(request, "despacho")
     manifest = _generar_manifiesto(payload.route_id)
+    if trabajador:
+        manifest["armado_por"] = trabajador["nombre"]
+        manifest["armado_por_cedula"] = trabajador["cedula"]
     if manifest.get("status") == "NO_ORDERS":
         raise HTTPException(status_code=409, detail="Esa ruta no tiene pedidos aprobados esperando camión.")
     return manifest
@@ -1184,7 +1737,8 @@ def despacho_asignar_chofer(manifest_id: str, payload: ChoferIn, request: Reques
 @app.post("/api/v1/alpez/apps/despacho/manifiestos/{manifest_id}/entregar/{order_id}")
 def despacho_entregar(manifest_id: str, order_id: str, payload: EntregaIn, request: Request):
     _exigir_app(request, "despacho")
-    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota)
+    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota,
+                           _sesion_opcional(request, "despacho"))
 
 
 # --- Alpez Camión: hoja de ruta, GPS y entregas ----------------------------
@@ -1262,7 +1816,8 @@ def ruta_posicion(manifest_id: str, payload: PosicionIn, request: Request):
 @app.post("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/entregar/{order_id}")
 def ruta_entregar(manifest_id: str, order_id: str, payload: EntregaIn, request: Request):
     _exigir_app(request, "ruta")
-    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota)
+    return _marcar_entrega(manifest_id, order_id, payload.receptor, payload.nota,
+                           _sesion_opcional(request, "ruta"))
 
 
 @app.post("/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/novedad/{order_id}")

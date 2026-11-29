@@ -60,6 +60,11 @@
   .btn.foto-btn { display: inline-block; text-align: center; cursor: pointer; }
   .btn.quitar { background: #FBEAE5; color: #8C2D19; border: 1px solid #F0C4B6; }
   .btn.foto-btn input { display: none; }
+  .sesion { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .sesion .quien { font-size: 0.8rem; line-height: 1.3; text-align: right; }
+  .sesion .quien b { display: block; font-size: 0.88rem; }
+  .sesion input { width: 130px; padding: 8px 10px; border-radius: 8px; border: 1px solid #E4D8CA; }
+  .aviso-permiso { margin-top: 8px; font-size: 0.78rem; color: #8C2D19; }
 </style>
 </head>
 <body>
@@ -71,9 +76,24 @@
       <div class="sub">Productos, costos y precios · Distribuidora Alpez C.A.</div>
     </div>
   </div>
+  <div class="sesion" id="sesion">
+    <div class="quien" id="sesion-quien">Sin sesión</div>
+    <button class="btn mini sec" id="b-salir" style="display:none">Salir</button>
+  </div>
 </header>
 
 <main>
+  <div class="card" id="login-card">
+    <h2>Entra con tu cédula y PIN</h2>
+    <p class="hint">Cada cambio de costo queda a tu nombre en la auditoría. Si no tienes PIN, pídelo en gerencia.</p>
+    <div class="fila">
+      <div><label>Cédula</label><input id="l-cedula" placeholder="V-12345678" autocomplete="username" /></div>
+      <div><label>PIN</label><input id="l-pin" type="password" inputmode="numeric" placeholder="4 a 8 dígitos" autocomplete="current-password" /></div>
+    </div>
+    <button class="btn" id="b-entrar">Entrar</button>
+    <div class="aviso-permiso" id="login-error"></div>
+  </div>
+
   <div class="card">
     <h2>Agregar producto</h2>
     <p class="hint">El precio se calcula solo desde el costo: 24% al detal, 17% al mayor y 14% VIP. Tú cargas el costo, no el precio.</p>
@@ -95,6 +115,7 @@
       </div>
     </div>
     <button class="btn" id="b-agregar">Agregar al catálogo</button>
+    <div class="aviso-permiso" id="permiso-nuevo"></div>
   </div>
 
   <div id="lista"></div>
@@ -106,7 +127,8 @@
 const parametros = new URLSearchParams(location.search);
 if (parametros.get("t")) localStorage.setItem("alpez_token_carga", parametros.get("t"));
 const token = localStorage.getItem("alpez_token_carga") || "";
-const estado = { productos: [], tasa: 0 };
+const estado = { productos: [], tasa: 0, trabajador: null, permisos: { precios: false } };
+const sesionGuardada = () => localStorage.getItem("alpez_sesion_carga") || "";
 
 const usd = (n) => "$" + Number(n || 0).toFixed(2);
 const bs = (n) => "Bs. " + Number(n || 0).toLocaleString("es-VE", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -126,12 +148,87 @@ function avisar(texto, error) {
 async function api(ruta, opciones = {}) {
   const res = await fetch(ruta, {
     ...opciones,
-    headers: { "Content-Type": "application/json", "X-Alpez-Token": token, ...(opciones.headers || {}) },
+    headers: {
+      "Content-Type": "application/json",
+      "X-Alpez-Token": token,
+      ...(sesionGuardada() ? { "X-Alpez-Sesion": sesionGuardada() } : {}),
+      ...(opciones.headers || {}),
+    },
   });
   let datos = {};
   try { datos = await res.json(); } catch (e) { datos = {}; }
   if (!res.ok) throw new Error(datos.detail || ("Error " + res.status));
   return datos;
+}
+
+function pintaSesion() {
+  const quien = document.getElementById("sesion-quien");
+  const salir = document.getElementById("b-salir");
+  const avisoNuevo = document.getElementById("permiso-nuevo");
+  if (estado.trabajador) {
+    quien.innerHTML = `<b>${escapar(estado.trabajador.nombre)}</b>${escapar(estado.trabajador.cedula)} · ${escapar(estado.permisos.etiqueta || estado.trabajador.cargo)}`;
+    salir.style.display = "inline-block";
+    avisoNuevo.textContent = estado.permisos.precios ? "" : "Solo gerencia y administración fijan costos. Lo tuyo queda registrado con tu cédula.";
+  } else {
+    quien.textContent = "Entra con tu cédula y PIN";
+    salir.style.display = "none";
+    avisoNuevo.textContent = "Entra con tu cédula y PIN para cambiar costos: cada cambio queda a tu nombre.";
+  }
+  document.querySelectorAll('[data-campo="costo"], #n-costo').forEach((campo) => {
+    campo.disabled = !estado.permisos.precios;
+    campo.title = estado.permisos.precios ? "" : "Tu cargo no cambia costos.";
+  });
+  document.getElementById("b-agregar").disabled = !estado.permisos.precios;
+  document.getElementById("login-card").style.display = estado.trabajador ? "none" : "block";
+}
+
+async function entrar(cedula, pin) {
+  const datos = await api("/api/v1/alpez/apps/carga/sesion", {
+    method: "POST",
+    body: JSON.stringify({ cedula, pin }),
+  });
+  localStorage.setItem("alpez_sesion_carga", datos.sesion);
+  estado.trabajador = datos.trabajador;
+  estado.permisos = datos.permisos;
+  pintaSesion();
+  pintar();
+}
+
+function pedirSesion(mensaje) {
+  const tarjeta = document.getElementById("login-card");
+  tarjeta.style.display = "block";
+  tarjeta.scrollIntoView({ behavior: "smooth", block: "center" });
+  document.getElementById("login-error").textContent = mensaje || "";
+  document.getElementById("l-cedula").focus();
+  return Promise.resolve(false);
+}
+
+async function entrarConFormulario() {
+  const error = document.getElementById("login-error");
+  error.textContent = "";
+  try {
+    await entrar(document.getElementById("l-cedula").value.trim(),
+                 document.getElementById("l-pin").value.trim());
+    document.getElementById("l-pin").value = "";
+    avisar(`Entró ${estado.trabajador.nombre}. Cada cambio queda con tu cédula.`);
+  } catch (e) {
+    error.textContent = e.message;
+  }
+}
+
+async function revisarSesion() {
+  if (!sesionGuardada()) { pintaSesion(); return; }
+  try {
+    const datos = await api("/api/v1/alpez/sesion");
+    if (!datos.activa) throw new Error("Sesión vencida");
+    estado.trabajador = datos.trabajador;
+    estado.permisos = datos.permisos;
+  } catch (e) {
+    localStorage.removeItem("alpez_sesion_carga");
+    estado.trabajador = null;
+    estado.permisos = { precios: false };
+  }
+  pintaSesion();
 }
 
 function pintar() {
@@ -198,6 +295,11 @@ function leerCampos(sku) {
 
 async function guardar(sku) {
   const cambios = leerCampos(sku);
+  if (cambios.costo !== undefined && !estado.permisos.precios) {
+    const entro = await pedirSesion("Para cambiar el costo necesito tu cédula:");
+    if (!entro) { avisar("El costo lo cambia gerencia. Pídeselo a un gerente.", true); return; }
+    return guardar(sku);
+  }
   try {
     const datos = await api(`/api/v1/alpez/apps/carga/productos/${sku}`, {
       method: "PATCH",
@@ -298,6 +400,11 @@ document.getElementById("b-agregar").addEventListener("click", async () => {
     pasillo: document.getElementById("n-pasillo").value.trim() || "P1-A",
     imagen: fotoNueva,
   };
+  if (!estado.permisos.precios) {
+    const entro = await pedirSesion("Para fijar el costo de un producto nuevo necesito tu cédula:");
+    if (!entro) { avisar("El costo lo fija gerencia. Pídeselo a un gerente.", true); return; }
+    return document.getElementById("b-agregar").click();
+  }
   if (!cuerpo.nombre || cuerpo.costo <= 0 || cuerpo.unidades_bulto < 1) {
     avisar("Falta el nombre, el costo o las unidades del bulto.", true);
     return;
@@ -316,7 +423,25 @@ document.getElementById("b-agregar").addEventListener("click", async () => {
   }
 });
 
-cargar();
+document.getElementById("b-entrar").addEventListener("click", entrarConFormulario);
+document.getElementById("l-pin").addEventListener("keydown", (evento) => {
+  if (evento.key === "Enter") entrarConFormulario();
+});
+document.getElementById("b-salir").addEventListener("click", () => {
+  localStorage.removeItem("alpez_sesion_carga");
+  estado.trabajador = null;
+  estado.permisos = { precios: false };
+  pintaSesion();
+  pintar();
+  avisar("Sesión cerrada.");
+});
+
+document.getElementById("sesion-quien").addEventListener("click", () => {
+  if (!estado.trabajador) pedirSesion();
+});
+
+revisarSesion().then(cargar);
+pintaSesion();
 </script>
 </body>
 </html>
