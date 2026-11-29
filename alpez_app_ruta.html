@@ -6,7 +6,7 @@
 <meta name="robots" content="noindex, nofollow" />
 <meta name="theme-color" content="#E4572E" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
-<meta name="apple-mobile-web-app-title" content="Alpez Camión" />
+<meta name="apple-mobile-web-app-title" content="Alpes Camión" />
 <script>
   (function () {
     const token = new URLSearchParams(location.search).get("t");
@@ -26,7 +26,7 @@ document.getElementById("b-salir").addEventListener("click", () => {
 </script>
 <link rel="icon" href="/emblema.svg" type="image/svg+xml" />
 <link rel="apple-touch-icon" href="/icon-192.png" />
-<title>Alpez Camión · hoja de ruta</title>
+<title>Alpes Camión · hoja de ruta</title>
 <style>
   :root {
     --bg: #FFF7F0; --card: #FFFFFF; --text: #20222B; --muted: #71727A;
@@ -73,7 +73,7 @@ document.getElementById("b-salir").addEventListener("click", () => {
   <div class="marca">
     <div class="logo"><svg viewBox="0 0 64 64" aria-hidden="true"><path d="M6 55 L32 12 L58 55 Z" fill="currentColor"/><path d="M32 12 L41.5 29 L36.8 26.4 L32.6 32.6 L28 26.2 L23.4 29.2 Z" fill="#fff"/></svg></div>
     <div>
-      <h1>Alpez Camión</h1>
+      <h1>Alpes Camión</h1>
       <div class="sub">Hoja de ruta, entregas y ubicación para el cliente</div>
     </div>
   </div>
@@ -129,8 +129,8 @@ async function api(ruta, opciones = {}) {
     ...opciones,
     headers: {
       "Content-Type": "application/json",
-      "X-Alpez-Token": token,
-      ...(sesionGuardada() ? { "X-Alpez-Sesion": sesionGuardada() } : {}),
+      "X-Alpes-Token": token,
+      ...(sesionGuardada() ? { "X-Alpes-Sesion": sesionGuardada() } : {}),
       ...(opciones.headers || {}),
     },
   });

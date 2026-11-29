@@ -1,4 +1,4 @@
-"""Prueba de extremo a extremo de Alpez App v4 contra un servidor real.
+"""Prueba de extremo a extremo de Alpes App v4 contra un servidor real.
 
 Arranca uvicorn en un puerto libre con una base temporal, ejercita la tienda del
 consumidor y el flujo de despacho, y cierra. Sin dependencias extra:
@@ -70,9 +70,9 @@ def main():
     CLAVE_GERENCIA = "clave-prueba-2026"
     entorno["ALPEZ_CLAVE_GERENCIA"] = CLAVE_GERENCIA
     personal = [
-        {"cedula": "V-11223344", "nombre": "Gerencia Alpez", "cargo": "GERENTE", "pin": "2468"},
-        {"cedula": "V-55667788", "nombre": "Almacen Alpez", "cargo": "ALMACENISTA", "pin": "1357"},
-        {"cedula": "V-99001122", "nombre": "Auditor Alpez", "cargo": "AUDITOR", "pin": "9753"},
+        {"cedula": "V-11223344", "nombre": "Gerencia Alpes", "cargo": "GERENTE", "pin": "2468"},
+        {"cedula": "V-55667788", "nombre": "Almacen Alpes", "cargo": "ALMACENISTA", "pin": "1357"},
+        {"cedula": "V-99001122", "nombre": "Auditor Alpes", "cargo": "AUDITOR", "pin": "9753"},
     ]
     archivo_personal = Path(carpeta) / "personal.json"
     archivo_personal.write_text(json.dumps(personal), encoding="utf-8")
@@ -95,13 +95,19 @@ def main():
             raise RuntimeError("el servidor no arrancó")
 
         print("Interfaz y archivos PWA")
-        for ruta in ("/", "/tienda", "/manifest.json", "/manifest-tienda.json", "/sw.js", "/icon-192.png"):
+        for ruta in ("/", "/tienda", "/manifest.json", "/manifest-tienda.json", "/sw.js",
+                     "/icon-192.png", "/emblema.svg", "/fotos/harina-pan.svg"):
             validar(f"GET {ruta}", pedir(base, ruta)[0] == 200)
 
         print("Catálogo del consumidor")
         estado, catalogo = pedir(base, "/api/v1/alpez/tienda/catalog")
         validar("catálogo responde", estado == 200)
-        validar("cuatro productos publicados", len(catalogo["products"]) == 4)
+        base_esperada = {"HAR-PAN-1KG", "ACE-VEG-1L", "ARR-BLA-1KG", "AZU-REF-1KG",
+                         "MAL-POL-2L", "CER-POL-269", "REF-COL-2L", "PAS-LAR-1KG", "MAY-445G"}
+        validar("catálogo con los productos base",
+                base_esperada <= {p["sku"] for p in catalogo["products"]})
+        validar("cada producto trae su foto o ilustración",
+                all(p.get("imagen") for p in catalogo["products"]))
         validar("no filtra el costo del bulto",
                 all("costo_usd_bulto" not in p and "costo" not in p for p in catalogo["products"]))
         precios = {p["sku"]: p["precio_usd"] for p in catalogo["products"]}
@@ -111,7 +117,7 @@ def main():
 
         print("Links de marketing")
         estado, pagina = pedir(base, "/r/CARLOS-NORTE")
-        validar("el link compartido abre la tienda", estado == 200 and b"Alpez Market" in pagina)
+        validar("el link compartido abre la tienda", estado == 200 and b"Alpes Market" in pagina)
         estado, robots = pedir(base, "/robots.txt")
         validar("robots deja abierta la tienda y cierra el panel",
                 b"Allow: /tienda" in robots and b"Disallow: /" in robots)
@@ -119,7 +125,7 @@ def main():
         validar("el panel interno pide no ser indexado", b'name="robots" content="noindex' in panel)
         estado, pagina = pedir(base, "/r/CODIGO-QUE-NO-EXISTE")
         validar("un link inválido nunca abre el panel interno",
-                estado == 200 and b"Alpez Market" in pagina and b"Agente Caja" not in pagina)
+                estado == 200 and b"Alpes Market" in pagina and b"Agente Caja" not in pagina)
         estado, referido = pedir(base, "/api/v1/alpez/tienda/referido/carlos-norte")
         validar("el código se resuelve sin importar mayúsculas", estado == 200 and referido["nombre"] == "Carlos Méndez")
         validar("el referido sugiere su zona", referido["zona_sugerida"] == "MARACAIBO_NORTE")
@@ -150,10 +156,10 @@ def main():
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo")
         validar("sin token no se abren los costos", estado == 401)
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/catalogo",
-                          cabeceras={"X-Alpez-Token": claves["despacho"]["token"]})
+                          cabeceras={"X-Alpes-Token": claves["despacho"]["token"]})
         validar("un rol no entra con el token de otro", estado == 401)
 
-        cab_carga = {"X-Alpez-Token": claves["carga"]["token"]}
+        cab_carga = {"X-Alpes-Token": claves["carga"]["token"]}
         estado, cat_carga = pedir(base, "/api/v1/alpez/apps/carga/catalogo", cabeceras=cab_carga)
         validar("el encargado de carga ve costos y stock",
                 estado == 200 and cat_carga["productos"][0]["costo"] > 0)
@@ -165,16 +171,16 @@ def main():
                                        {"cedula": "V-11223344", "pin": "2468"})
         validar("el gerente entra con su cédula y PIN",
                 estado == 200 and sesion_gerente["sesion"] and sesion_gerente["permisos"]["precios"])
-        cab_gerente["X-Alpez-Sesion"] = sesion_gerente["sesion"]
+        cab_gerente["X-Alpes-Sesion"] = sesion_gerente["sesion"]
         cab_almacen = dict(cab_carga)
         estado, sesion_almacen = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
                                         {"cedula": "V-55667788", "pin": "1357"})
         validar("el almacenista entra pero sin permiso de precios",
                 estado == 200 and not sesion_almacen["permisos"]["precios"])
-        cab_almacen["X-Alpez-Sesion"] = sesion_almacen["sesion"]
+        cab_almacen["X-Alpes-Sesion"] = sesion_almacen["sesion"]
 
         estado, nuevo = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
-                              {"nombre": "Sardinas Alpez 170g", "costo": 9.60, "unidades_bulto": 24,
+                              {"nombre": "Sardinas Alpes 170g", "costo": 9.60, "unidades_bulto": 24,
                                "stock": 12, "peso_kg": 4.5, "pasillo": "P7-C"}, cabeceras=cab_gerente)
         validar("carga un producto nuevo", estado == 200 and nuevo["producto"]["sku"], str(nuevo)[:160])
         estado, oculto = pedir(base, "/api/v1/alpez/apps/carga/productos", "POST",
@@ -222,7 +228,7 @@ def main():
         tipos = {a["tipo"] for a in ultimo.get("alertas", [])}
         validar("el cambio queda con nombre y cédula de quien lo hizo",
                 estado == 200 and ultimo.get("cedula") == "V-11223344"
-                and ultimo.get("trabajador") == "Gerencia Alpez" and ultimo.get("cargo") == "GERENTE",
+                and ultimo.get("trabajador") == "Gerencia Alpes" and ultimo.get("cargo") == "GERENTE",
                 str(ultimo)[:200])
         validar("bajar el costo dispara alerta de fraude",
                 {"BAJA_DE_PRECIO", "BAJA_MAYOR_AL_50", "VARIACION_FUERA_DE_RANGO"} <= tipos, str(tipos))
@@ -230,7 +236,7 @@ def main():
         validar("el resumen por trabajador suma los cambios",
                 any(f["cedula"] == "V-11223344" for f in auditoria["por_trabajador"]), str(reincidente)[:120])
         validar("el intento del almacenista queda en las alertas",
-                any("Almacen Alpez" in a.get("reason", "") for a in auditoria["alertas"]))
+                any("Almacen Alpes" in a.get("reason", "") for a in auditoria["alertas"]))
 
         estado, personal_api = pedir(base, "/api/v1/alpez/trabajadores")
         validar("la gerencia ve el personal con su cargo", estado == 200 and len(personal_api["trabajadores"]) == 3)
@@ -242,17 +248,17 @@ def main():
         validar("crear personal exige la clave de gerencia", estado == 401)
         estado, alta = pedir(base, "/api/v1/alpez/trabajadores", "POST",
                              {"cedula": "V-33445566", "nombre": "Despacho Norte", "cargo": "DESPACHADOR",
-                              "pin": "4821"}, cabeceras={"X-Alpez-Clave": CLAVE_GERENCIA})
+                              "pin": "4821"}, cabeceras={"X-Alpes-Clave": CLAVE_GERENCIA})
         validar("con la clave se da de alta al personal", estado == 200 and alta["trabajador"]["cargo"] == "DESPACHADOR")
 
         sesion_falsa = sesion_gerente["sesion"][:-4] + "beef"
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/productos/ACE-VEG-1L", "PATCH",
-                          {"costo": 1.10}, cabeceras={**cab_carga, "X-Alpez-Sesion": sesion_falsa})
+                          {"costo": 1.10}, cabeceras={**cab_carga, "X-Alpes-Sesion": sesion_falsa})
         validar("una sesión falsificada no sirve", estado == 401)
         estado, _ = pedir(base, "/api/v1/alpez/apps/despacho/manifiestos", "POST",
                           {"route_id": "RUTA-NORTE"},
-                          cabeceras={"X-Alpez-Token": claves["despacho"]["token"],
-                                     "X-Alpez-Sesion": sesion_gerente["sesion"]})
+                          cabeceras={"X-Alpes-Token": claves["despacho"]["token"],
+                                     "X-Alpes-Sesion": sesion_gerente["sesion"]})
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
                           {"cedula": "V-99001122", "pin": "9753"})
         validar("un auditor no entra a la app de carga", estado == 403)
@@ -267,7 +273,7 @@ def main():
         estado, _ = pedir(base, "/api/v1/alpez/trabajadores/V-99001122", "DELETE")
         validar("dar de baja sin la clave se rechaza", estado == 401)
         estado, baja = pedir(base, "/api/v1/alpez/trabajadores/V-99001122", "DELETE",
-                             cabeceras={"X-Alpez-Clave": CLAVE_GERENCIA})
+                             cabeceras={"X-Alpes-Clave": CLAVE_GERENCIA})
         validar("con la clave se da de baja al personal", estado == 200, str(baja)[:120])
         estado, _ = pedir(base, "/api/v1/alpez/apps/carga/sesion", "POST",
                           {"cedula": "V-99001122", "pin": "9753"})
@@ -298,7 +304,9 @@ def main():
         validar("se puede quitar la foto", estado == 200 and sin_foto["producto"]["imagen"] == "")
         estado, tienda_sin_foto = pedir(base, "/api/v1/alpez/tienda/catalog")
         aceite = next((p for p in tienda_sin_foto["products"] if p["sku"] == "ACE-VEG-1L"), {})
-        validar("la tienda vuelve al respaldo sin foto", aceite.get("imagen") == "")
+        validar("sin foto cargada vuelve la ilustración del esquema",
+                aceite.get("imagen") == "/fotos/aceite-vegetal.svg",
+                f'imagen={aceite.get("imagen")!r}')
 
         estado, cat_tienda = pedir(base, "/api/v1/alpez/tienda/catalog")
         skus = {p["sku"] for p in cat_tienda["products"]}
@@ -367,7 +375,7 @@ def main():
         validar("pedido de la prueba creado", estado == 200, str(creado_app)[:200])
         orden_app = creado_app.get("order_id", "")
 
-        cab_despacho = {"X-Alpez-Token": claves["despacho"]["token"]}
+        cab_despacho = {"X-Alpes-Token": claves["despacho"]["token"]}
         estado, cola = pedir(base, "/api/v1/alpez/apps/despacho/cola", cabeceras=cab_despacho)
         norte = next(r for r in cola["rutas"] if r["route_id"] == "RUTA-NORTE")
         validar("despacho ve el pedido en su ruta", norte["total_pedidos"] >= 1)
@@ -381,7 +389,7 @@ def main():
         validar("despacho asigna chofer y teléfono",
                 estado == 200 and asignado["manifiesto"]["chofer_telefono"] == "0414-6001122")
 
-        cab_ruta = {"X-Alpez-Token": claves["ruta"]["token"]}
+        cab_ruta = {"X-Alpes-Token": claves["ruta"]["token"]}
         estado, hojas = pedir(base, "/api/v1/alpez/apps/ruta/manifiestos", cabeceras=cab_ruta)
         validar("el chofer ve su manifiesto", estado == 200 and any(m["manifest_id"] == manifest_id for m in hojas["manifiestos"]))
         estado, hoja = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}", cabeceras=cab_ruta)
@@ -517,8 +525,8 @@ def main():
         validar("el mayor no ve lo que carga no publicó",
                 "PRUEBA-INTERNA" not in {p["sku"] for p in catalogo_mayor["products"]})
         mayor_aceite = next((p for p in catalogo_mayor["products"] if p["sku"] == "ACE-VEG-1L"), {})
-        validar("la foto también sale en el catálogo del mayor",
-                "imagen" in mayor_aceite and not mayor_aceite["imagen"])
+        validar("el catálogo del mayor también vuelve a la ilustración",
+                mayor_aceite.get("imagen") == "/fotos/aceite-vegetal.svg")
 
         print("Caja y auditoría")
         estado, metodos = pedir(base, "/api/v1/alpez/payments/venezuela-methods")
@@ -544,7 +552,7 @@ def main():
         os.environ.pop("ALPEZ_CUENTAS", None)
         validar("la cuenta configurada hereda el RIF y el titular reales",
                 len(configuradas) == 1 and configuradas[0]["rif"] == "J-50489210-4"
-                and configuradas[0]["titular"] == "DISTRIBUIDORA ALPEZ C.A.", str(configuradas)[:200])
+                and configuradas[0]["titular"] == "DISTRIBUIDORA ALPES C.A.", str(configuradas)[:200])
         os.environ["ALPEZ_CUENTAS"] = json.dumps([{"bank_code": "0102"}])
         try:
             cargar_cuentas_empresa()

@@ -1,4 +1,4 @@
-"""Persistencia del estado de Alpez entre invocaciones.
+"""Persistencia del estado de Alpes entre invocaciones.
 
 En un proceso vivo el estado cabe en memoria. En serverless cada petición puede
 caer en una instancia nueva, así que el snapshot se guarda en una sola fila JSON

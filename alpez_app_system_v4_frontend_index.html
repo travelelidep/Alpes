@@ -11,7 +11,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="/manifest.json" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
-  <title>Alpez App | Consumo Masivo, Cajas Multi-Tienda, Pagos Vzla & Sistema NOB</title>
+  <title>Alpes App | Consumo Masivo, Cajas Multi-Tienda, Pagos Vzla & Sistema NOB</title>
   <style>
     :root {
       --bg: #0b1120;
@@ -198,7 +198,7 @@
         </svg>
       </div>
       <div>
-        <h1>ALPEZ DISTRIBUIDORA</h1>
+        <h1>ALPES DISTRIBUIDORA</h1>
         <small style="opacity:0.9;">Control del mayor · Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas &amp; Despacho</small>
       </div>
     </div>
@@ -206,12 +206,12 @@
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
     <a class="btn" href="/presentacion" target="_blank" rel="noopener" style="text-decoration:none;padding:8px 14px;font-size:0.8rem;background:#1f2937;">Presentación gerencia ↗</a>
     <a class="btn btn-green" href="/tienda" target="_blank" rel="noopener" style="text-decoration:none;padding:8px 14px;font-size:0.8rem;">Ver tienda del consumidor ↗</a>
-    <div class="badge-sec" id="tasa-badge">🛡️ ALPEZ LEDGER SHA-256 · Bs. 46,50/$</div>
+    <div class="badge-sec" id="tasa-badge">🛡️ ALPES LEDGER SHA-256 · Bs. 46,50/$</div>
   </div>
 </header>
 
 <div class="tabs">
-  <button class="tab-btn active" onclick="switchTab('tienda', this)">🛒 Tienda Alpez & Pagos Vzla</button>
+  <button class="tab-btn active" onclick="switchTab('tienda', this)">🛒 Tienda Alpes & Pagos Vzla</button>
   <button class="tab-btn" onclick="switchTab('cajas', this)">🏧 Agente Caja y Arqueo Multi-Tienda</button>
   <button class="tab-btn" onclick="switchTab('auditor', this)">🏦 Agente Cuentas & Auditoría</button>
   <button class="tab-btn" onclick="switchTab('rutas', this)">🚚 Analista Posteo y Rutas</button>
@@ -222,10 +222,10 @@
 
 <div class="container">
   <div id="app-status" style="display:none;margin-bottom:14px;padding:10px 14px;border-radius:10px;font-size:0.84rem;"></div>
-  <!-- TAB 1: TIENDA ALPEZ Y PAGOS MULTIBANCO VENEZUELA -->
+  <!-- TAB 1: TIENDA ALPES Y PAGOS MULTIBANCO VENEZUELA -->
   <div id="tienda" class="section active">
     <div class="banner">
-      🇻🇪 <strong>Alpez App Venezuela:</strong> Compra por bultos con precios escalonados Alpez. Soporta Pago Móvil Interbancario, Punto de Venta, BiopagoBDV, Transferencias (todos los bancos), Zelle, Efectivo USD/Bs y Cashea.
+      🇻🇪 <strong>Alpes App Venezuela:</strong> Compra por bultos con precios escalonados Alpes. Soporta Pago Móvil Interbancario, Punto de Venta, BiopagoBDV, Transferencias (todos los bancos), Zelle, Efectivo USD/Bs y Cashea.
     </div>
 
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-bottom:14px;">
@@ -246,7 +246,7 @@
     <div class="grid" id="product-grid"></div>
 
     <div class="card" style="margin-top:16px;">
-      <h3>💳 Checkout y Asignación Inteligente de Cuenta Bancaria (Agente Cuentas Alpez + Auditor)</h3>
+      <h3>💳 Checkout y Asignación Inteligente de Cuenta Bancaria (Agente Cuentas Alpes + Auditor)</h3>
       <div class="grid" style="margin-top:10px;">
         <div>
           <label style="font-size:0.8rem;color:var(--muted);">Método de Pago Venezuela:</label>
@@ -314,7 +314,7 @@
   <!-- TAB 2: AGENTE DE CAJA Y ARQUEO MULTI-TIENDA -->
   <div id="cajas" class="section">
     <div class="banner">
-      🏧 <strong>Monitor en Vivo de Todas las Cajas Registradoras Alpez:</strong> Controla entradas, salidas (vueltos/retiros) y arqueos ciegos en todas las sucursales conectadas al Sistema NOB.
+      🏧 <strong>Monitor en Vivo de Todas las Cajas Registradoras Alpes:</strong> Controla entradas, salidas (vueltos/retiros) y arqueos ciegos en todas las sucursales conectadas al Sistema NOB.
     </div>
     <div class="grid" id="registers-grid"></div>
 
@@ -442,7 +442,7 @@
       <span class="tag tag-blue">CAJAS REGISTRADORAS</span>
       <h3>Cajas de las tiendas y su agente</h3>
       <p style="font-size:0.8rem;color:var(--muted);margin-top:4px;">
-        Cada caja tiene su propio token y su programa (AlpezCaja) en la PC del mostrador.
+        Cada caja tiene su propio token y su programa (AlpesCaja) en la PC del mostrador.
         La caja avisa cada 30 segundos; si deja de avisar, aquí se ve.
       </p>
       <div id="cajas-estado" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Cargando cajas…</p></div>
@@ -598,8 +598,8 @@
             <h3 style="font-size:1rem;">${p.nombre}</h3>
             <div class="tiers">
               <div class="tier-row"><span>1 - 4 bultos (Detal):</span><strong>${money(p.precios_usd.detal_1_4)}</strong></div>
-              <div class="tier-row" style="color:#fdba74;"><span>5 - 14 bultos (Mayor Alpez):</span><strong>${money(p.precios_usd.mayor_5_14)}</strong></div>
-              <div class="tier-row" style="color:#6ee7b7;"><span>15+ bultos (VIP Alpez):</span><strong>${money(p.precios_usd.vip_15_mas)}</strong></div>
+              <div class="tier-row" style="color:#fdba74;"><span>5 - 14 bultos (Mayor Alpes):</span><strong>${money(p.precios_usd.mayor_5_14)}</strong></div>
+              <div class="tier-row" style="color:#6ee7b7;"><span>15+ bultos (VIP Alpes):</span><strong>${money(p.precios_usd.vip_15_mas)}</strong></div>
               <div class="tier-row" style="color:var(--muted);"><span>1 bulto = ${p.peso_kg} kg · Pasillo ${p.pasillo}</span><span>${bs(p.precio_detal_ves)}</span></div>
             </div>
           </div>
@@ -633,7 +633,7 @@
       const res = await api(`/api/v1/alpez/payments/recommend-account?metodo_pago=${encodeURIComponent(method)}&banco_cliente=${encodeURIComponent(bank)}&monto_usd=${monto}`);
       const cta = res.cuenta_destino;
       box.innerHTML = cta ? `
-        <strong style="color:#6ee7b7;">🤖 Indicación del Agente de Cuentas Alpez & Auditor:</strong><br>
+        <strong style="color:#6ee7b7;">🤖 Indicación del Agente de Cuentas Alpes & Auditor:</strong><br>
         • <strong>Instrucción:</strong> ${res.instruccion}<br>
         • <strong>Banco Destino:</strong> ${cta.bank_name} (${cta.bank_code})<br>
         • <strong>Titular / RIF:</strong> ${cta.titular} (${cta.rif})<br>
@@ -672,14 +672,14 @@
 
     if (!items.length) { alert("Agrega productos al carrito antes de confirmar."); return; }
     if (totals.usd < state.minOrder) {
-      alert(`El pedido mínimo para despacho en Alpez App es de ${money(state.minOrder)}.`);
+      alert(`El pedido mínimo para despacho en Alpes App es de ${money(state.minOrder)}.`);
       return;
     }
 
     const method = document.getElementById("pay-method").value;
     const bank = document.getElementById("client-bank").value;
     const ref = document.getElementById("pay-ref").value.trim() || ("REF-" + Math.floor(100000 + Math.random() * 900000));
-    const customerName = document.getElementById("customer-name").value.trim() || "Cliente Alpez App";
+    const customerName = document.getElementById("customer-name").value.trim() || "Cliente Alpes App";
     const customerPhone = document.getElementById("customer-phone").value.trim() || "+58 000-0000000";
     const customerAddress = document.getElementById("customer-address").value.trim() || "Dirección no indicada";
     const routeId = document.getElementById("customer-route").value;
@@ -782,14 +782,14 @@
             Mientras tanto, el pago se coordina con despacho.
           </p>
           <p style="font-size:0.82rem;color:var(--muted);margin-top:6px;">
-            Titular: <strong>DISTRIBUIDORA ALPEZ C.A.</strong> · RIF: <strong>J-50489210-4</strong>
+            Titular: <strong>DISTRIBUIDORA ALPES C.A.</strong> · RIF: <strong>J-50489210-4</strong>
           </p>
         </div>`;
       return;
     }
     grid.innerHTML = state.accounts.map(c => `
       <div class="card">
-        <span class="tag tag-blue">CUENTA AUDITADA ALPEZ · ${c.bank_code}</span>
+        <span class="tag tag-blue">CUENTA AUDITADA ALPES · ${c.bank_code}</span>
         <h3>${c.bank_name}</h3>
         <p style="font-size:0.8rem;color:var(--muted);margin-top:6px;">
           N°/ID: <strong>${c.numero}</strong><br>
@@ -814,7 +814,7 @@
           Pedidos activos: ${r.pedidos_capturados} · Peso: ${r.peso_kg} kg · Ocupación camión: <strong>${r.ocupacion_camion_pct}%</strong>
         </p>
         <div class="progress-bar"><div class="progress-fill" style="width:${Math.min(r.ocupacion_camion_pct, 100)}%;background:${r.ocupacion_camion_pct >= 75 ? '#10b981' : '#f59e0b'}"></div></div>
-        <p style="font-size:0.82rem;margin-top:6px;">🤖 <strong>Analista Alpez:</strong> ${r.estado === 'LISTA_DESPACHO'
+        <p style="font-size:0.82rem;margin-top:6px;">🤖 <strong>Analista Alpes:</strong> ${r.estado === 'LISTA_DESPACHO'
           ? `Carga suficiente (${r.ocupacion_camion_pct}%). Ruta lista para despacho.`
           : `Falta carga (${r.ocupacion_camion_pct}%). Disparar promoción en ${r.zona}.`}</p>
         <p style="font-size:0.78rem;color:var(--muted);margin-top:4px;">Despachador: ${r.despachador} · Chofer: ${r.chofer}</p>
@@ -1027,7 +1027,7 @@
       await refreshRegisters();
       await refreshLedger();
       if (rep.resultado === "CUADRADO_EXACTO") {
-        alert(`Arqueo de ${regId} CUADRADO EXACTO y firmado en el ledger inmutable Alpez.`);
+        alert(`Arqueo de ${regId} CUADRADO EXACTO y firmado en el ledger inmutable Alpes.`);
       } else {
         alert(`¡DESCUADRE DETECTADO en ${regId}!\nDiferencia: ${money(rep.diferencia.usd)} / ${bs(rep.diferencia.ves)}\nLa caja fue bloqueada automáticamente.`);
       }
@@ -1219,7 +1219,7 @@
     document.getElementById("c-descarga").innerHTML = data.descarga_agente
       ? `<a class="btn" style="display:inline-block;width:auto;padding:9px 14px;text-decoration:none;"
             href="${escapar(data.descarga_agente)}" target="_blank" rel="noopener">
-            Descargar AlpezCaja para la PC del mostrador</a>
+            Descargar AlpesCaja para la PC del mostrador</a>
          <a class="btn" style="display:inline-block;width:auto;padding:9px 14px;text-decoration:none;margin-left:8px;background:#374151;"
             href="${escapar(data.descarga_paquete || "/api/v1/alpez/cajas/agente/paquete.zip")}">
             Descargar el paquete (ZIP) desde esta app</a>
@@ -1244,7 +1244,7 @@
     try {
       const respuesta = await fetch("/api/v1/alpez/cajas", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Alpez-Clave": clave },
+        headers: { "Content-Type": "application/json", "X-Alpes-Clave": clave },
         body: JSON.stringify(cuerpo),
       });
       const datos = await respuesta.json();
@@ -1267,7 +1267,7 @@ secreto_precios: ${escapar(datos.secreto_precios)}</div>
     try {
       const respuesta = await fetch(`/api/v1/alpez/cajas/${encodeURIComponent(registerId)}/token`, {
         method: "POST",
-        headers: { "X-Alpez-Clave": clave },
+        headers: { "X-Alpes-Clave": clave },
       });
       const datos = await respuesta.json();
       if (!respuesta.ok) throw new Error(datos.detail || "No se pudo renovar el token.");
@@ -1400,7 +1400,7 @@ secreto_precios: ${escapar(datos.secreto_precios)}</div>`;
     try {
       const datos = await api("/api/v1/alpez/trabajadores", {
         method: "POST",
-        headers: { "Content-Type": "application/json", "X-Alpez-Clave": document.getElementById("p-clave").value.trim() },
+        headers: { "Content-Type": "application/json", "X-Alpes-Clave": document.getElementById("p-clave").value.trim() },
         body: JSON.stringify(cuerpo),
       });
       caja.style.color = "#1E8449";
@@ -1419,7 +1419,7 @@ secreto_precios: ${escapar(datos.secreto_precios)}</div>`;
     try {
       const datos = await api(`/api/v1/alpez/trabajadores/${encodeURIComponent(cedula)}`, {
         method: "DELETE",
-        headers: { "X-Alpez-Clave": clave },
+        headers: { "X-Alpes-Clave": clave },
       });
       alert(`${datos.trabajador.nombre} quedó dado de baja. Sus cambios viejos siguen en la auditoría.`);
       refreshSeguridad();
@@ -1486,10 +1486,10 @@ secreto_precios: ${escapar(datos.secreto_precios)}</div>`;
       await renderReferidos();
       await renderApps();
       await refreshAll();
-      setStatus("ok", `Conectado al API Alpez v4 · Sistema NOB. Tasa operativa ${bs(state.tasa)}/$ · Pedido mínimo de despacho ${money(state.minOrder)}.`);
+      setStatus("ok", `Conectado al API Alpes v4 · Sistema NOB. Tasa operativa ${bs(state.tasa)}/$ · Pedido mínimo de despacho ${money(state.minOrder)}.`);
       updateRecommendedAccount();
     } catch (e) {
-      setStatus("error", "No se pudo conectar con el API Alpez: " + e.message);
+      setStatus("error", "No se pudo conectar con el API Alpes: " + e.message);
     }
   }
 

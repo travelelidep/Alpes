@@ -1,4 +1,4 @@
-# AGENTS.md — Alpez App v4 (Sistema NOB)
+# AGENTS.md — Alpes App v4 (Sistema NOB)
 
 ## Run
 
@@ -52,7 +52,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 ## Production
 
 - URL: https://alpez-app-v4.onrender.com — Render web service `alpez-app-v4`
-  (`srv-dc5knd17lnhs73cbg2bg`), free plan, region oregon, repo `travelelidep/Alpez`, branch `main`.
+  (`srv-dc5knd17lnhs73cbg2bg`), free plan, region oregon, repo `travelelidep/Alpes`, branch `main`.
 - Database: Render Postgres `alpez-db` (`dpg-dc5knt97lnhs73cbi5og-a`), injected as `DATABASE_URL`.
 - Free plan sleeps after ~15 min idle; the first request then takes 30-50 s. That is not a bug.
 - The free Postgres expires 30 days after creation; upgrade it or point `DATABASE_URL` at another
@@ -70,8 +70,8 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 ## Tienda del consumidor (cara al público)
 
 - Dos caras sobre el mismo motor y el mismo repositorio:
-  - `/` — **Alpez Distribuidora**: back office del mayor (cajas, auditoría, rutas, despacho).
-  - `/tienda` — **Alpez Market**: tienda en línea del consumidor final.
+  - `/` — **Alpes Distribuidora**: back office del mayor (cajas, auditoría, rutas, despacho).
+  - `/tienda` — **Alpes Market**: tienda en línea del consumidor final.
 - `AgenteTiendaConsumidor` vende por **unidades**, no por bulto: deriva el precio unitario del costo
   del bulto con `MARGEN_DETAL = 1.35`. El catálogo público **nunca** expone `costo_usd_bulto`.
 - El pedido web entra a la misma cola de despacho con `channel = "TIENDA_EN_LINEA"` y `route_id`
@@ -171,7 +171,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 
 ## Links de marketing y referidos
 
-- `AgenteReferidos` guarda los códigos a mano: `ALPEZ` (casa matriz), `CARLOS-NORTE` (RUTA-NORTE)
+- `AgenteReferidos` guarda los códigos a mano: `ALPES` (casa matriz), `CARLOS-NORTE` (RUTA-NORTE)
   y `LUISANA-SUR` (RUTA-SUR). No hay alta desde la interfaz: se agregan en `__init__`.
 - El enlace que se comparte es `/r/<codigo>`, que responde 307 a `/tienda?ref=<codigo>`. Un código
   inválido también termina en la tienda: el link compartido nunca abre el panel interno.
@@ -182,7 +182,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - `_url_publica()` arma los enlaces con `X-Forwarded-Proto`/`X-Forwarded-Host` y fuerza https fuera
   de localhost; `ALPEZ_PUBLIC_URL` fija el dominio cuando hay un proxy que no manda esos headers.
 - Higiene de buscadores: `robots.txt` deja `/tienda` abierto y cierra el resto; el panel lleva
-  `noindex`. El objetivo es que quien busque "Alpez" en Google llegue a la tienda, no a las cajas.
+  `noindex`. El objetivo es que quien busque "Alpes" en Google llegue a la tienda, no a las cajas.
 
 ## Apps por rol (el panel reparte accesos)
 
@@ -192,7 +192,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   y asigna chofer/placa), `ruta` (el chofer ve su hoja de ruta, marca entregas y comparte su
   ubicación) y `tienda` (el público compra, sin token).
 - `AgenteApps.firmar(rol, secreto)` firma `<rol>.<expiración>.<hmac>`; el link es
-  `/<app>?t=<token>`. `_exigir_app()` acepta el token por `X-Alpez-Token` o por `?t=` y responde
+  `/<app>?t=<token>`. `_exigir_app()` acepta el token por `X-Alpes-Token` o por `?t=` y responde
   401 si falta, está vencido o es de otro rol. El secreto sale de `ALPEZ_APPS_SECRETO`; si no
   está, se genera y se guarda en el snapshot. En producción conviene fijar la variable: sin ella,
   cada reinicio invalida los links ya repartidos (duran 180 días).
@@ -220,7 +220,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   AUDITOR) define qué apps abre cada cargo y quién tiene `precios`. Solo gerencia y administración
   cambian costos; el resto recibe 403 y el intento queda en la bitácora.
 - Sesión: `POST /api/v1/alpez/apps/<rol>/sesion` con cédula + PIN devuelve `<cedula>|<rol>|...`
-  firmado con HMAC-SHA256 (`ALPEZ_APPS_SECRETO`), válido 12 h. Viaja en `X-Alpez-Sesion` y
+  firmado con HMAC-SHA256 (`ALPEZ_APPS_SECRETO`), válido 12 h. Viaja en `X-Alpes-Sesion` y
   `GET /api/v1/alpez/sesion` la valida sin revelar el PIN. Cinco PIN malos bloquean la cédula 15 min.
   La sesión es contexto, no la única barrera: el 403 del cargo se evalúa en el servidor.
 - Auditoría de precios: cada cambio de `costo` en la app de carga crea una fila en
@@ -230,7 +230,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   `VENTANA_PRECIOS_SEG` 600 s): `BAJA_DE_PRECIO`, `VARIACION_FUERA_DE_RANGO`, `RAFAGA_DE_CAMBIOS`.
   Se ven en la pestaña "Auditoría y Seguridad" y en `/api/v1/alpez/seguridad`.
 - Alta y baja de personal: `POST`/`DELETE /api/v1/alpez/trabajadores[/{cedula}]` exigen
-  `X-Alpez-Clave: $ALPEZ_CLAVE_GERENCIA`. Sin esa variable el endpoint responde 503: es la forma
+  `X-Alpes-Clave: $ALPEZ_CLAVE_GERENCIA`. Sin esa variable el endpoint responde 503: es la forma
   de que un link repartido no sirva para inventar personal. Cada alta/baja se firma en el ledger.
 - Las entregas (`_marcar_entrega`) guardan el trabajador que confirmó: la hoja de ruta deja de ser
   anónima.
@@ -243,7 +243,7 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - Cada caja es un cliente con token propio: `CAJAS_AGENTE` (por `register_id`) guarda
   `token_hash` + `sal` (SHA-256, nunca el token en claro) y `secreto_precios`, que se
   entregan una sola vez en el alta. Sin token no hay latido, ventas ni precios.
-- Endpoints: `POST /api/v1/alpez/cajas` (alta, `X-Alpez-Clave`), `POST /api/v1/alpez/cajas/{id}/token`
+- Endpoints: `POST /api/v1/alpez/cajas` (alta, `X-Alpes-Clave`), `POST /api/v1/alpez/cajas/{id}/token`
   (rotación), `DELETE` (baja), `GET /api/v1/alpez/cajas` (panel), `POST .../latido`,
   `POST .../ventas`, `POST .../eventos`, `GET .../precios`, `GET /api/v1/alpez/cajas/auditoria`,
   `GET /api/v1/alpez/cajas/agente/paquete.zip` (arma el ZIP del agente con `zipfile`, sin depender
@@ -269,9 +269,9 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   el SENIAT. La providencia de cada modelo hay que confirmarla con el SENIAT, no con este archivo.
 - Pruebas: `python caja_agent/test_caja_agente.py` (levanta el gateway real y cubre alta, venta,
   idempotencia, offline, precio alterado, token ajeno, firma y ledger).
-- Distribución: `.github/workflows/agente-caja.yml` compila `AlpezCaja.exe` en Windows y lo
+- Distribución: `.github/workflows/agente-caja.yml` compila `AlpesCaja.exe` en Windows y lo
   publica en Releases al empujar un tag `caja-v*`. El panel enlaza
-  `.../releases/latest/download/AlpezCaja.exe` (override con `ALPEZ_CAJA_DESCARGA`).
+  `.../releases/latest/download/AlpesCaja.exe` (override con `ALPEZ_CAJA_DESCARGA`).
 
 ## Invariants
 
@@ -296,15 +296,15 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   navegación por teclado (← →, espacio, Home/End, `F` pantalla completa, `P` imprimir),
   gestos táctiles y enlaces profundos (`/presentacion#7`).
 - Orden: portada, diagnóstico, qué es, pantallas, el día en 8 pasos, mapa de las once
-  aplicaciones y una ficha por aplicación (6–17: Tienda Alpez, Cajas y arqueo, Cuentas,
-  Posteo y rutas, Despacho, Apps del equipo, Alpez Carga, Alpez Despacho y Camión,
-  Alpez Market, AlpezCaja, Auditoría); luego 18 "Hecho a la medida" (qué se configura a
+  aplicaciones y una ficha por aplicación (6–17: Tienda Alpes, Cajas y arqueo, Cuentas,
+  Posteo y rutas, Despacho, Apps del equipo, Alpes Carga, Alpes Despacho y Camión,
+  Alpes Market, AlpesCaja, Auditoría); luego 18 "Hecho a la medida" (qué se configura a
   pedido del comprador), 19 datos de la distribuidora y cuentas por cargar, 20 gastos
   operativos; y después pagos, precios, agentes de IA, ahorro, proyección, ventajas por
   rol, gobernanza, 29 "La inversión" (oferta), arranque y cierre.
 - Cifras comerciales que hay que sostener al día si cambian los proveedores: operación
   ≈ US$ 50–60/mes (Render Standard 25 + Postgres Basic 1 GB 19 + Backblaze 2 + correo 4 +
-  WhatsApp 0–10) más el dominio, US$ 50–200 al año y a nombre de ALPEZ; oferta US$ 2.400 de
+  WhatsApp 0–10) más el dominio, US$ 50–200 al año y a nombre de ALPES; oferta US$ 2.400 de
   implementación + US$ 149/mes, o US$ 299/mes sin inicial (año 1 = US$ 4.188); retorno
   estimado US$ 400/mes con los supuestos de la diapositiva 25. La diapositiva 20 explica por
   qué se cotiza el plan Standard y no el mínimo de US$ 7 (duerme el servicio).

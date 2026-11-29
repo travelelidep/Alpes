@@ -10,19 +10,19 @@ from datetime import datetime
 from typing import Dict, List, Any, Optional
 
 # ============================================================================
-# ALPEZ APP v4 - MOTOR MULTIAGENTE INTEGRAL CONECTADO A SISTEMA NOB
+# ALPES APP v4 - MOTOR MULTIAGENTE INTEGRAL CONECTADO A SISTEMA NOB
 # • Agente de Administración
-# • Agente de Posteo y Precios Escalonados Alpez
-# • Agente de Compras y Reposición Mayorista Alpez
+# • Agente de Posteo y Precios Escalonados Alpes
+# • Agente de Compras y Reposición Mayorista Alpes
 # • Agente Analista de Posteo y Rutas de Vendedor
 # • Agente de Distribución y Despacho (Picking por pasillo + Guía NOB)
 # • Agente de Caja y Arqueo Multi-Tienda + Seguridad SHA-256 + Pagos Vzla + Auditor
 # ============================================================================
 
-SECRET_LEDGER_KEY = b"ALPEZ-NOB-ZERO-TRUST-MASTER-KEY-2026"
+SECRET_LEDGER_KEY = b"ALPES-NOB-ZERO-TRUST-MASTER-KEY-2026"
 
-RIF_ALPEZ = os.environ.get("ALPEZ_RIF", "J-50489210-4")
-TITULAR_ALPEZ = os.environ.get("ALPEZ_TITULAR", "DISTRIBUIDORA ALPEZ C.A.")
+RIF_ALPES = os.environ.get("ALPEZ_RIF", "J-50489210-4")
+TITULAR_ALPES = os.environ.get("ALPEZ_TITULAR", "DISTRIBUIDORA ALPES C.A.")
 RUTA_CUENTAS = Path(os.environ.get("ALPEZ_CUENTAS_ARCHIVO", "alpez_cuentas.json"))
 
 
@@ -59,8 +59,8 @@ def cargar_cuentas_empresa() -> List[Dict[str, Any]]:
         cta["bank_code"] = banco
         cta["bank_name"] = str(cta.get("bank_name") or BANCOS_VENEZUELA.get(banco, banco))
         cta["numero"] = numero
-        cta["rif"] = str(cta.get("rif") or RIF_ALPEZ)
-        cta["titular"] = str(cta.get("titular") or TITULAR_ALPEZ)
+        cta["rif"] = str(cta.get("rif") or RIF_ALPES)
+        cta["titular"] = str(cta.get("titular") or TITULAR_ALPES)
         cta["telefono_pm"] = str(cta.get("telefono_pm") or "N/A")
         cta["tipo"] = str(cta.get("tipo") or "PAGO_MOVIL_Y_CORRIENTE_BS")
         cta["limite_diario_usd"] = float(cta.get("limite_diario_usd") or 0)
@@ -116,7 +116,7 @@ METODOS_PAGO_VZLA = [
 
 
 class SistemaNobAdapter:
-    """Adaptador bidireccional oficial con el ERP Sistema NOB (Alpez Distribuidora)."""
+    """Adaptador bidireccional oficial con el ERP Sistema NOB (Alpes Distribuidora)."""
     def __init__(self):
         self.tasa_bcv_operativa = float(os.environ.get("ALPEZ_TASA_BCV") or 46.50)
         self.inventario_nob = {
@@ -174,7 +174,7 @@ class SistemaSeguridadInvulnerable:
                 alerta = {
                     "severity": "CRITICAL_LOCK",
                     "block_index": block["index"],
-                    "reason": "MANIPULACIÓN DETECTADA EN LEDGER ALPEZ. CAJA BLOQUEADA.",
+                    "reason": "MANIPULACIÓN DETECTADA EN LEDGER ALPES. CAJA BLOQUEADA.",
                     "timestamp": datetime.utcnow().isoformat()
                 }
                 self.alertas_seguridad.append(alerta)
@@ -211,7 +211,7 @@ class AgenteAdministracion:
                     "reason": f"Límite de crédito excedido. Disponible: ${disponible:.2f}."
                 }
 
-        return {"approved": True, "reason": "Aprobado por Administración Alpez. Liberado a Distribución."}
+        return {"approved": True, "reason": "Aprobado por Administración Alpes. Liberado a Distribución."}
 
     def aprobar_orden_compra(self, po: Dict[str, Any], presupuesto_disponible: float) -> Dict[str, Any]:
         if po["total_cost_usd"] <= presupuesto_disponible:
@@ -220,7 +220,7 @@ class AgenteAdministracion:
 
 
 class AgentePosteo:
-    """Calcula precios escalonados Alpez, publica en Alpez App y dispara alertas de precio."""
+    """Calcula precios escalonados Alpes, publica en Alpes App y dispara alertas de precio."""
     def generar_catalogo_alpez(self, nob_adapter: SistemaNobAdapter) -> List[Dict[str, Any]]:
         catalogo = []
         tasa = nob_adapter.tasa_bcv_operativa
@@ -253,7 +253,7 @@ class AgentePosteo:
 
 
 class AgenteTiendaConsumidor:
-    """Cara al público de Alpez Distribuidora: vende por unidad, con mínimo y margen del detal.
+    """Cara al público de Alpes Distribuidora: vende por unidad, con mínimo y margen del detal.
 
     El mayor vende bultos cerrados; la tienda en línea vende unidades sueltas del mismo
     bulto, así que el precio se deriva del costo por bulto dividido entre sus unidades.
@@ -345,11 +345,11 @@ class AgenteReferidos:
 
     def __init__(self):
         self.codigos = {
-            "ALPEZ": {
-                "codigo": "ALPEZ",
-                "nombre": "Alpez Distribuidora",
+            "ALPES": {
+                "codigo": "ALPES",
+                "nombre": "Alpes Distribuidora",
                 "rol": "Casa matriz",
-                "saludo": "Hola, te escribe Alpez Distribuidora.",
+                "saludo": "Hola, te escribe Alpes Distribuidora.",
                 "route_id": None,
                 "zona": None,
             },
@@ -357,7 +357,7 @@ class AgenteReferidos:
                 "codigo": "CARLOS-NORTE",
                 "nombre": "Carlos Méndez",
                 "rol": "Vendedor Bella Vista",
-                "saludo": "Hola, soy Carlos Méndez de Alpez Distribuidora.",
+                "saludo": "Hola, soy Carlos Méndez de Alpes Distribuidora.",
                 "route_id": "RUTA-NORTE",
                 "zona": "MARACAIBO_NORTE",
             },
@@ -365,7 +365,7 @@ class AgenteReferidos:
                 "codigo": "LUISANA-SUR",
                 "nombre": "Luisana Rivas",
                 "rol": "Vendedora San Francisco",
-                "saludo": "Hola, soy Luisana Rivas de Alpez Distribuidora.",
+                "saludo": "Hola, soy Luisana Rivas de Alpes Distribuidora.",
                 "route_id": "RUTA-SUR",
                 "zona": "MARACAIBO_SUR",
             },
@@ -415,19 +415,19 @@ class AgenteApps:
     ROLES = {
         "carga": {
             "clave": "carga",
-            "nombre": "Alpez Carga",
+            "nombre": "Alpes Carga",
             "para": "Almacén y compras",
             "descripcion": "Carga productos, costos y precios, y decide qué se publica en la tienda.",
         },
         "despacho": {
             "clave": "despacho",
-            "nombre": "Alpez Despacho",
+            "nombre": "Alpes Despacho",
             "para": "Encargado de despacho",
             "descripcion": "Arma manifiestos por ruta, revisa la hoja de picking y asigna chofer y camión.",
         },
         "ruta": {
             "clave": "ruta",
-            "nombre": "Alpez Camión",
+            "nombre": "Alpes Camión",
             "para": "Chofer y ayudantes",
             "descripcion": "Hoja de ruta del día, entregas, novedades y ubicación en vivo para el cliente.",
         },
@@ -435,7 +435,7 @@ class AgenteApps:
 
     RUTA_PUBLICA = {
         "clave": "tienda",
-        "nombre": "Alpez Market",
+        "nombre": "Alpes Market",
         "para": "Clientes finales",
         "descripcion": "La tienda: el cliente compra y sigue su pedido hasta la puerta.",
     }
@@ -479,7 +479,7 @@ class AgenteApps:
             **self.RUTA_PUBLICA,
             "token": "",
             "enlace": f"{base}/tienda",
-            "mensaje": f"Compra en Alpez Market y recibe hoy en Maracaibo: {base}/tienda",
+            "mensaje": f"Compra en Alpes Market y recibe hoy en Maracaibo: {base}/tienda",
         })
         return apps
 
@@ -533,8 +533,8 @@ class AgenteRastreo:
         return salida
 
 
-class AgenteComprasAlpez:
-    """Consolida demanda de Alpez App + Tiendas + Rutas y arma órdenes de compra por volumen."""
+class AgenteComprasAlpes:
+    """Consolida demanda de Alpes App + Tiendas + Rutas y arma órdenes de compra por volumen."""
     def evaluar_reposicion(self, nob_adapter: SistemaNobAdapter, ventas_proyectadas_7d: Dict[str, int]) -> Dict[str, Any]:
         lineas_po = []
         total_usd = 0.0
@@ -557,7 +557,7 @@ class AgenteComprasAlpez:
                     "subtotal_usd": subtotal
                 })
         return {
-            "po_id": f"PO-ALPEZ-{uuid.uuid4().hex[:6].upper()}",
+            "po_id": f"PO-ALPES-{uuid.uuid4().hex[:6].upper()}",
             "total_cost_usd": round(total_usd, 2),
             "items": lineas_po
         }
@@ -783,7 +783,7 @@ class AgenteCuentasBancariasAuditor:
     def indicar_cuenta_acreditacion(self, metodo_pago: str, banco_cliente: str, monto_usd: float) -> Dict[str, Any]:
         if not self.cuentas_empresa:
             return {
-                "instruccion": "Cuentas Alpez por confirmar. Coordina el pago con despacho antes de acreditar.",
+                "instruccion": "Cuentas Alpes por confirmar. Coordina el pago con despacho antes de acreditar.",
                 "cuenta_destino": None
             }
         if "ZELLE" in metodo_pago:
@@ -794,7 +794,7 @@ class AgenteCuentasBancariasAuditor:
                     "cuenta_destino": None
                 }
             return {
-                "instruccion": "Acreditar vía Zelle Corporativo Alpez (colocar N° de pedido en el memo).",
+                "instruccion": "Acreditar vía Zelle Corporativo Alpes (colocar N° de pedido en el memo).",
                 "cuenta_destino": cta
             }
 
@@ -812,13 +812,13 @@ class AgenteCuentasBancariasAuditor:
         ]
         if not candidatas:
             return {
-                "instruccion": "Sin cupo diario disponible en ninguna cuenta Alpez. Requiere autorización del director financiero.",
+                "instruccion": "Sin cupo diario disponible en ninguna cuenta Alpes. Requiere autorización del director financiero.",
                 "cuenta_destino": None
             }
         mejor_cta = min(candidatas, key=lambda x: (
             x["acumulado_hoy_usd"] / x["limite_diario_usd"] if x["limite_diario_usd"] > 0 else 1.0))
         return {
-            "instruccion": f"Pago Interbancario desde {BANCOS_VENEZUELA.get(banco_cliente, banco_cliente)}. Acreditar en cuenta receptora Alpez:",
+            "instruccion": f"Pago Interbancario desde {BANCOS_VENEZUELA.get(banco_cliente, banco_cliente)}. Acreditar en cuenta receptora Alpes:",
             "cuenta_destino": mejor_cta
         }
 

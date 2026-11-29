@@ -28,7 +28,7 @@ from alpez_app_system_v4_agents_orchestrator import (
     AgenteApps,
     AgenteRastreo,
     AgentePosteo,
-    AgenteComprasAlpez,
+    AgenteComprasAlpes,
     AgenteAnalistaPosteoRutas,
     AgenteDistribucionDespacho,
     AgenteCajaArqueoMultiTienda,
@@ -39,13 +39,13 @@ from alpez_app_system_v4_agents_orchestrator import (
 )
 from alpez_state_store import StateStore, dsn_from_env
 
-app = FastAPI(title="Alpez App v4 - Ecosistema Integral Conectado a Sistema NOB", version="4.0.0")
+app = FastAPI(title="Alpes App v4 - Ecosistema Integral Conectado a Sistema NOB", version="4.0.0")
 
 nob = SistemaNobAdapter()
 sec = SistemaSeguridadInvulnerable()
 admin_agent = AgenteAdministracion()
 posteo_agent = AgentePosteo()
-compras_agent = AgenteComprasAlpez()
+compras_agent = AgenteComprasAlpes()
 analista_agent = AgenteAnalistaPosteoRutas()
 distribucion_agent = AgenteDistribucionDespacho()
 caja_agent = AgenteCajaArqueoMultiTienda(sec)
@@ -263,7 +263,7 @@ class ArqueoIn(BaseModel):
 @app.get("/api/v1/alpez/catalog")
 def get_catalog():
     return {
-        "brand": "Alpez App",
+        "brand": "Alpes App",
         "exchange_rate_ves": nob.tasa_bcv_operativa,
         "min_delivery_order_usd": MIN_DELIVERY_ORDER_USD,
         "products": posteo_agent.generar_catalogo_alpez(nob)
@@ -361,6 +361,19 @@ def cargar_trabajadores() -> Dict[str, Dict[str, Any]]:
     return fichas
 
 
+def _cabecera_alpes(request: Request, sufijo: str) -> str:
+    """Acepta el nombre viejo y el nuevo de las cabeceras propias.
+
+    Las apps ya desplegadas (y el agente de caja instalado) mandan `X-Alpez-*`;
+    el nombre de la marca cambió a Alpes, así que se aceptan las dos grafías.
+    """
+    for prefijo in ("x-alpes", "x-alpez"):
+        valor = request.headers.get(f"{prefijo}-{sufijo}", "")
+        if valor:
+            return valor.strip()
+    return ""
+
+
 def _firmar_sesion(cedula: str, rol: str, horas: int = 12) -> str:
     expira = int(time.time()) + horas * 3600
     cuerpo = f"{cedula}|{rol}|{expira}"
@@ -390,7 +403,7 @@ def _validar_sesion(token: str, rol: str = "") -> Dict[str, Any]:
 
 
 def _sesion_opcional(request: Request, rol: str) -> Optional[Dict[str, Any]]:
-    token = request.headers.get("x-alpez-sesion", "").strip()
+    token = _cabecera_alpes(request, "sesion")
     if not token:
         return None
     return _validar_sesion(token, rol)
@@ -600,11 +613,11 @@ METODOS_PAGO_CONTRA_ENTREGA = {"EFECTIVO_USD", "EFECTIVO_VES"}
 
 def _exigir_app(request: Request, rol: str) -> None:
     """El link trae el rol firmado; sin eso la app no abre."""
-    token = request.headers.get("x-alpez-token") or request.query_params.get("t", "")
+    token = _cabecera_alpes(request, "token") or request.query_params.get("t", "")
     if not apps_agent.validar(token, APPS_SECRETO, rol):
         raise HTTPException(
             status_code=401,
-            detail="Este link no sirve para esta app o venció. Pídele uno nuevo a Alpez Distribuidora.",
+            detail="Este link no sirve para esta app o venció. Pídele uno nuevo a Alpes Distribuidora.",
         )
 
 
@@ -800,8 +813,8 @@ def serve_tienda_consumidor():
 def consumer_catalog():
     """Catálogo público: precio por unidad y sin costos ni márgenes."""
     return {
-        "empresa": "Alpez Distribuidora",
-        "marca": "Alpez Market",
+        "empresa": "Alpes Distribuidora",
+        "marca": "Alpes Market",
         "exchange_rate_ves": nob.tasa_bcv_operativa,
         "min_order_usd": tienda_agent.MIN_ORDER_USD,
         "zonas": [{"id": k, "label": v["label"]} for k, v in ZONAS_CONSUMIDOR.items()],
@@ -864,7 +877,7 @@ def _exigir_clave_gerencia(request: Request) -> None:
             status_code=503,
             detail="Define ALPEZ_CLAVE_GERENCIA en el servidor para poder administrar el personal.",
         )
-    if not hmac.compare_digest(request.headers.get("x-alpez-clave", ""), clave):
+    if not hmac.compare_digest(_cabecera_alpes(request, "clave"), clave):
         ip = request.client.host if request.client else "desconocida"
         sec.registrar_evento_blindado({"evento": "CLAVE_GERENCIA_RECHAZADA", "ip": ip})
         sec.alertas_seguridad.append({
@@ -951,7 +964,7 @@ def abrir_sesion(rol: str, payload: SesionIn, request: Request):
 
 @app.get("/api/v1/alpez/sesion")
 def ver_sesion(request: Request):
-    token = request.headers.get("x-alpez-sesion", "").strip()
+    token = _cabecera_alpes(request, "sesion")
     if not token:
         return {"activa": False, "trabajador": None, "permisos": _permisos(None)}
     trabajador = _validar_sesion(token)
@@ -1160,7 +1173,7 @@ def _caja_publica(caja: Dict[str, Any]) -> Dict[str, Any]:
 
 def _exigir_caja(request: Request) -> Dict[str, Any]:
     """Cada caja trae su token; sin él no manda ventas ni recibe precios."""
-    token = request.headers.get("X-Alpez-Caja-Token", "").strip()
+    token = _cabecera_alpes(request, "caja-token")
     if not token:
         raise HTTPException(401, "Falta el token de la caja.")
     for caja in CAJAS_AGENTE.values():
@@ -1928,7 +1941,7 @@ def manifest_app(rol: str, request: Request):
     meta = apps_agent.ROLES.get(rol)
     if meta is None:
         raise HTTPException(status_code=404, detail="Esa app no existe.")
-    token = request.headers.get("x-alpez-token") or request.query_params.get("t", "")
+    token = _cabecera_alpes(request, "token") or request.query_params.get("t", "")
     return {
         "id": f"/{rol}",
         "name": f"{meta['nombre']} · {meta['para']}",
@@ -1973,7 +1986,7 @@ def abrir_app(rol: str, request: Request):
     return {"ok": True, "app": meta, "tasa": nob.tasa_bcv_operativa}
 
 
-# --- Alpez Carga: productos y precios -------------------------------------
+# --- Alpes Carga: productos y precios -------------------------------------
 
 @app.get("/api/v1/alpez/apps/carga/catalogo")
 def carga_catalogo(request: Request):
@@ -2113,7 +2126,7 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
     return {"producto": _fila_carga(sku, nob.inventario_nob[sku])}
 
 
-# --- Alpez Despacho: manifiestos por ruta ----------------------------------
+# --- Alpes Despacho: manifiestos por ruta ----------------------------------
 
 @app.get("/api/v1/alpez/apps/despacho/clientes")
 def despacho_tiendas(request: Request):
@@ -2215,7 +2228,7 @@ def despacho_entregar(manifest_id: str, order_id: str, payload: EntregaIn, reque
                            _sesion_opcional(request, "despacho"))
 
 
-# --- Alpez Camión: hoja de ruta, GPS y entregas ----------------------------
+# --- Alpes Camión: hoja de ruta, GPS y entregas ----------------------------
 
 def _mapa_google(*partes: str) -> str:
     consulta = " ".join(p for p in partes if p).replace(" ", "+")

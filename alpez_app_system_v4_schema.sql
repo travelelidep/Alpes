@@ -1,6 +1,6 @@
 -- ============================================================================
--- ALPEZ APP v4 - ESQUEMA DE BASE DE DATOS OPERATIVA E INTEGRACIÓN SISTEMA NOB
--- Consumo Masivo Venezuela · Precios Escalonados Alpez · Cajas, Pagos Vzla & Despacho
+-- ALPES APP v4 - ESQUEMA DE BASE DE DATOS OPERATIVA E INTEGRACIÓN SISTEMA NOB
+-- Consumo Masivo Venezuela · Precios Escalonados Alpes · Cajas, Pagos Vzla & Despacho
 -- ============================================================================
 
 CREATE TABLE IF NOT EXISTS exchange_rates (
@@ -66,8 +66,8 @@ CREATE TABLE IF NOT EXISTS products (
     weight_kg DECIMAL(10, 3) NOT NULL DEFAULT 1.000,
     cost_usd DECIMAL(12, 4) NOT NULL,
     price_retail_usd DECIMAL(12, 4) NOT NULL,
-    price_wholesale_usd DECIMAL(12, 4) NOT NULL, -- Precio tramo mayorista Alpez
-    price_vip_bulk_usd DECIMAL(12, 4) NOT NULL,  -- Precio tramo VIP volumen Alpez
+    price_wholesale_usd DECIMAL(12, 4) NOT NULL, -- Precio tramo mayorista Alpes
+    price_vip_bulk_usd DECIMAL(12, 4) NOT NULL,  -- Precio tramo VIP volumen Alpes
     min_wholesale_qty INT NOT NULL DEFAULT 5,
     min_vip_qty INT NOT NULL DEFAULT 15,
     stock_available INT NOT NULL DEFAULT 0,
@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS purchase_orders_alpez (
     supplier_name VARCHAR(150) NOT NULL,
     status VARCHAR(30) NOT NULL DEFAULT 'PROPOSED_BY_AGENT',
     total_cost_usd DECIMAL(12, 2) NOT NULL,
-    created_by_agent VARCHAR(50) DEFAULT 'AGENT_COMPRAS_ALPEZ',
+    created_by_agent VARCHAR(50) DEFAULT 'AGENT_COMPRAS_ALPES',
     approved_by VARCHAR(50),
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
