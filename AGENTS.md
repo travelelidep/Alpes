@@ -262,3 +262,27 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - `Alpez_App_v4_Sistema_Completo_NOB.zip` llegó corrupto (los bytes binarios se reemplazaron por
   caracteres de reemplazo UTF-8). La fuente buena son los archivos sueltos del repositorio.
 - The container has no emoji font, so emoji render as empty boxes in this environment only.
+
+## Presentación de gerencia (`alpez_presentacion.html`)
+
+- Deck de 17 diapositivas en un solo archivo, sin dependencias: tipografía de Google Fonts
+  (Fraunces + IBM Plex), capturas del sistema embebidas como `data:image/jpeg;base64` y
+  navegación por teclado (← →, espacio, Home/End, `F` pantalla completa, `P` imprimir),
+  gestos táctiles y enlaces profundos (`/presentacion#7`).
+- Se sirve en `/presentacion` (`FileResponse`) y el PDF en `/presentacion.pdf`. El panel de
+  gerencia enlaza a la presentación desde la cabecera.
+- Regenerar el PDF tras cambiar el deck (el PDF son capturas página por página, no una
+  impresión CSS; así se conserva el diseño oscuro exacto):
+  ```bash
+  for i in $(seq 1 17); do
+    chromium --headless --no-sandbox --disable-gpu --hide-scrollbars \
+      --virtual-time-budget=4000 --window-size=1920,1080 \
+      --screenshot=/tmp/pdfpaginas/p$(printf %02d $i).png \
+      "http://127.0.0.1:12000/presentacion?pdf=1#${i}"
+  done
+  # luego: redimensionar a 1600x900 (JPEG q84) y armar el PDF con pymupdf
+  ```
+  `?pdf=1` activa `body.modo-pdf`, que oculta la barra de navegación y las animaciones.
+- Las cifras de ahorro (216 h → 24 h al mes) son estimaciones con supuestos declarados en la
+  propia diapositiva: 4 cajas, 2 rutas, 1 almacén, 26 días. Si cambian las horas de partida,
+  actualizar también las barras (`--v:`) y la nota de supuestos.

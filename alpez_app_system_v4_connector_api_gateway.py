@@ -66,6 +66,8 @@ FRONTEND_PATH = Path(__file__).with_name("alpez_app_system_v4_frontend_index.htm
 MANIFEST_PATH = Path(__file__).with_name("manifest.json")
 SW_PATH = Path(__file__).with_name("sw.js")
 TIENDA_PATH = Path(__file__).with_name("alpez_tienda_consumidor.html")
+PRESENTACION_PATH = Path(__file__).with_name("alpez_presentacion.html")
+PRESENTACION_PDF = Path(__file__).with_name("alpez_presentacion.pdf")
 MANIFEST_TIENDA_PATH = Path(__file__).with_name("manifest-tienda.json")
 PAGINAS_APP = {
     "carga": Path(__file__).with_name("alpez_app_carga.html"),
@@ -2371,6 +2373,20 @@ def consumer_position(order_id: str, phone: str = ""):
 @app.get("/", include_in_schema=False)
 def serve_frontend():
     return FileResponse(FRONTEND_PATH)
+
+@app.get("/presentacion", include_in_schema=False)
+def serve_presentacion():
+    if not PRESENTACION_PATH.exists():
+        raise HTTPException(404, "La presentación no está disponible.")
+    return FileResponse(PRESENTACION_PATH, media_type="text/html")
+
+
+@app.get("/presentacion.pdf", include_in_schema=False)
+def serve_presentacion_pdf():
+    if not PRESENTACION_PDF.exists():
+        raise HTTPException(404, "El PDF no está disponible.")
+    return FileResponse(PRESENTACION_PDF, media_type="application/pdf")
+
 
 @app.get("/manifest.json", include_in_schema=False)
 def serve_manifest():
