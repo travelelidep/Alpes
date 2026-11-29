@@ -212,6 +212,39 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   de git) y fija `ALPEZ_DATABASE_URL=sqlite:///alpez_estado.db` si no hay DSN, para que el personal,
   la auditoría y el ledger sobrevivan al reinicio.
 
+## Cajas registradoras y su agente (`caja_agent/`)
+
+- Cada caja es un cliente con token propio: `CAJAS_AGENTE` (por `register_id`) guarda
+  `token_hash` + `sal` (SHA-256, nunca el token en claro) y `secreto_precios`, que se
+  entregan una sola vez en el alta. Sin token no hay latido, ventas ni precios.
+- Endpoints: `POST /api/v1/alpez/cajas` (alta, `X-Alpez-Clave`), `POST /api/v1/alpez/cajas/{id}/token`
+  (rotación), `DELETE` (baja), `GET /api/v1/alpez/cajas` (panel), `POST .../latido`,
+  `POST .../ventas`, `POST .../eventos`, `GET .../precios`, `GET /api/v1/alpez/cajas/auditoria`.
+- El alta también crea la caja en `caja_agent.cajas`, así sus ventas caen en el mismo arqueo
+  y en el mismo ledger que el resto (`VENTA_CAJA` por venta, con factura y descuadre).
+- Ventas idempotentes por `venta_id`: reenviar el lote no duplica. El servidor recalcula el
+  total con su lista y compara contra el precio de la caja (`TOLERANCIA_PRECIO_PCT` 0,5%):
+  la diferencia se registra como `PRECIO_FUERA_DE_LISTA` con `descuadre_usd`.
+  Factura repetida = `FACTURA_FISCAL_REPETIDA` (CRITICA); venta con más de
+  `VENTA_DIFERIDA_ALERTA_SEG` (900 s) = `VENTA_DIFERIDA`.
+- Precios firmados: `_firmar_precios()` usa HMAC-SHA256 con `secreto_precios` de esa caja.
+  El agente (`Servidor.verificar_firma`) descarta la lista si la firma no cuadra y lo reporta
+  como `PRECIOS_NO_CONFIABLES`. No reutilizar `ALPEZ_APPS_SECRETO` para esto: ese firma links.
+- Latido cada 30 s con `LATIDO_TOLERANCIA_SEG` = 180 s: más de eso y el panel marca la caja
+  como *SIN AVISO*. Un hueco mayor a 900 s deja alerta `CAJA_ESTUVO_DESCONECTADA`.
+- El agente es stdlib puro (sin dependencias) para que quepa en un exe portable y corra en
+  PC viejas: SQLite (`datos/alpez_caja.db`), cola offline, pantalla local en `127.0.0.1:8090`.
+  Fuentes de venta en `alpez_caja_fuentes.py`: `archivo` (CSV `;`, incremental por byte y con
+  la cabecera reinyectada), `puente` (módulo por marca con `leer_ventas(desde)`) y `simulado`.
+- Marcas fiscales en `caja_agent/alpez_marcas_fiscales.json` (editable). El agente no reemplaza
+  a la máquina fiscal: guarda número de factura y de control que emite el equipo autorizado por
+  el SENIAT. La providencia de cada modelo hay que confirmarla con el SENIAT, no con este archivo.
+- Pruebas: `python caja_agent/test_caja_agente.py` (levanta el gateway real y cubre alta, venta,
+  idempotencia, offline, precio alterado, token ajeno, firma y ledger).
+- Distribución: `.github/workflows/agente-caja.yml` compila `AlpezCaja.exe` en Windows y lo
+  publica en Releases al empujar un tag `caja-v*`. El panel enlaza
+  `.../releases/latest/download/AlpezCaja.exe` (override con `ALPEZ_CAJA_DESCARGA`).
+
 ## Invariants
 
 - Price tiers are computed from cost in `AgentePosteo.generar_catalogo_alpez`: 1.24 retail,

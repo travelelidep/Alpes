@@ -134,6 +134,8 @@ def _capture_state():
         "clientes_tienda": CLIENTES_TIENDA,
         "trabajadores": TRABAJADORES,
         "auditoria_precios": AUDITORIA_PRECIOS,
+        "cajas_agente": CAJAS_AGENTE,
+        "auditoria_cajas": AUDITORIA_CAJAS,
     }
 
 
@@ -149,6 +151,10 @@ def _restore_state(snapshot):
         TRABAJADORES.setdefault(cedula, ficha)
     AUDITORIA_PRECIOS.clear()
     AUDITORIA_PRECIOS.extend(snapshot.get("auditoria_precios") or [])
+    CAJAS_AGENTE.clear()
+    CAJAS_AGENTE.update(snapshot.get("cajas_agente") or {})
+    AUDITORIA_CAJAS.clear()
+    AUDITORIA_CAJAS.extend(snapshot.get("auditoria_cajas") or [])
     sec.chain[:] = snapshot.get("ledger_chain", sec.chain)
     sec.alertas_seguridad[:] = snapshot.get("ledger_alerts", sec.alertas_seguridad)
     caja_agent.cajas = snapshot.get("cajas", caja_agent.cajas)
@@ -1065,6 +1071,440 @@ def estado_seguridad():
             "protégelo con red privada o proxy con login.",
             "El límite por IP vive en memoria del proceso; con varios procesos cada uno cuenta aparte.",
         ],
+    }
+
+
+# --- Cajas registradoras: el agente de cada caja se identifica con su propio token ---
+CAJAS_AGENTE: Dict[str, Dict[str, Any]] = {}
+AUDITORIA_CAJAS: List[Dict[str, Any]] = []
+LATIDO_TOLERANCIA_SEG = 180
+VENTA_DIFERIDA_ALERTA_SEG = 900
+TOLERANCIA_PRECIO_PCT = 0.5
+MAX_VENTAS_POR_LOTE = 200
+
+
+class CajaIn(BaseModel):
+    register_id: str
+    nombre: str
+    tienda: str
+    cajero: str = ""
+
+
+class LatidoIn(BaseModel):
+    version: str = ""
+    equipo: str = ""
+    pendientes: int = 0
+
+
+class VentaCajaIn(BaseModel):
+    venta_id: str
+    fecha: str = ""
+    cajero_cedula: str = ""
+    items: List[Dict[str, Any]] = []
+    total_usd: float = 0.0
+    metodo_pago: str = "EFECTIVO"
+    banco_codigo: str = ""
+    referencia: str = ""
+    numero_factura: str = ""
+    numero_control: str = ""
+    anulada: bool = False
+
+
+class LoteVentasIn(BaseModel):
+    ventas: List[VentaCajaIn] = []
+
+
+class EventoCajaIn(BaseModel):
+    tipo: str
+    detalle: str = ""
+    cuando: str = ""
+
+
+class LoteEventosIn(BaseModel):
+    eventos: List[EventoCajaIn] = []
+
+
+def _hash_token_caja(token: str, sal: str) -> str:
+    return hashlib.sha256(f"{sal}{token}".encode("utf-8")).hexdigest()
+
+
+def _caja_publica(caja: Dict[str, Any]) -> Dict[str, Any]:
+    ultimo = caja.get("ultimo_latido") or 0
+    seg = int(time.time() - ultimo) if ultimo else None
+    return {
+        "register_id": caja["register_id"],
+        "nombre": caja["nombre"],
+        "tienda": caja["tienda"],
+        "cajero": caja.get("cajero", ""),
+        "activo": caja.get("activo", True),
+        "creado_en": caja.get("creado_en", ""),
+        "ultimo_latido": datetime.utcfromtimestamp(ultimo).isoformat() if ultimo else "",
+        "seg_sin_latido": seg,
+        "conectada": seg is not None and seg <= LATIDO_TOLERANCIA_SEG,
+        "ip": caja.get("ip", ""),
+        "version": caja.get("version", ""),
+        "equipo": caja.get("equipo", ""),
+        "pendientes": caja.get("pendientes", 0),
+        "ventas": caja.get("ventas", 0),
+        "monto_usd": round(caja.get("monto_usd", 0.0), 2),
+        "alertas": caja.get("alertas", 0),
+    }
+
+
+def _exigir_caja(request: Request) -> Dict[str, Any]:
+    """Cada caja trae su token; sin él no manda ventas ni recibe precios."""
+    token = request.headers.get("X-Alpez-Caja-Token", "").strip()
+    if not token:
+        raise HTTPException(401, "Falta el token de la caja.")
+    for caja in CAJAS_AGENTE.values():
+        if not caja.get("activo", True):
+            continue
+        if hmac.compare_digest(caja["token_hash"], _hash_token_caja(token, caja["sal"])):
+            caja["ip"] = request.client.host if request.client else ""
+            return caja
+    raise HTTPException(401, "Token de caja no válido o caja dada de baja.")
+
+
+def _alerta_caja(caja: Dict[str, Any], tipo: str, severidad: str, detalle: str,
+                 datos: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    alerta = {
+        "tipo": tipo,
+        "severidad": severidad,
+        "detalle": detalle,
+        "caja": caja.get("register_id", ""),
+        "tienda": caja.get("tienda", ""),
+        "cuando": datetime.utcnow().isoformat(),
+        **(datos or {}),
+    }
+    AUDITORIA_CAJAS.append(alerta)
+    del AUDITORIA_CAJAS[:-400]
+    caja["alertas"] = caja.get("alertas", 0) + 1
+    sec.alertas_seguridad.append({
+        "severity": severidad,
+        "reason": f"{detalle} Caja {caja.get('register_id','')} ({caja.get('tienda','')}).",
+        "timestamp": alerta["cuando"],
+    })
+    return alerta
+
+
+METODOS_CAJA_ALIAS = {
+    "EFECTIVO": "EFECTIVO_DIVISAS_USD",
+    "EFECTIVO_USD": "EFECTIVO_DIVISAS_USD",
+    "EFECTIVO_BS": "EFECTIVO_BOLIVARES_VES",
+    "EFECTIVO_VES": "EFECTIVO_BOLIVARES_VES",
+    "PAGO_MOVIL": "PAGO_MOVIL_INTERBANCARIO",
+    "PAGO_MOVIL_INTERBANCARIO": "PAGO_MOVIL_INTERBANCARIO",
+    "TRANSFERENCIA": "TRANSFERENCIA_MISMO_BANCO",
+    "TRANSFERENCIA_MISMO_BANCO": "TRANSFERENCIA_MISMO_BANCO",
+    "PUNTO": "PUNTO_VENTA_DEBITO_CREDITO",
+    "PUNTO_DE_VENTA": "PUNTO_VENTA_DEBITO_CREDITO",
+    "PUNTO_VENTA_DEBITO_CREDITO": "PUNTO_VENTA_DEBITO_CREDITO",
+    "BIOPAGO": "BIOPAGO_BDV",
+    "BIOPAGO_BDV": "BIOPAGO_BDV",
+    "ZELLE": "ZELLE_USD",
+    "ZELLE_USD": "ZELLE_USD",
+    "USDT": "USDT_BINANCE",
+    "USDT_BINANCE": "USDT_BINANCE",
+}
+
+
+def _metodo_caja(valor: str) -> str:
+    """La caja escribe el método como lo dice el cajero; el sistema usa su catálogo."""
+    clave = str(valor or "").strip().upper().replace(" ", "_").replace("-", "_")
+    return METODOS_CAJA_ALIAS.get(clave, clave)
+
+
+def _precios_para_caja() -> List[Dict[str, Any]]:
+    """Lista mínima que necesita la caja: qué vende, a cuánto y en qué presentación."""
+    precios = []
+    for sku, data in nob.inventario_nob.items():
+        if not data.get("publicado", True):
+            continue
+        unidades = data["unidades_bulto"]
+        precios.append({
+            "sku": sku,
+            "nombre": data["nombre"],
+            "barcode": data["nob_code"],
+            "unidades_bulto": unidades,
+            "precio_bulto": round(data["costo"] * tienda_agent.MARGEN_DETAL, 2),
+            "precio_unidad": round(data["costo"] * tienda_agent.MARGEN_DETAL / unidades, 2),
+        })
+    precios.sort(key=lambda p: p["sku"])
+    return precios
+
+
+def _firmar_precios(precios: List[Dict[str, Any]], caja: Dict[str, Any]) -> Dict[str, Any]:
+    """La caja verifica esta firma con su propio secreto: si alguien cambia un precio, se nota."""
+    cuerpo = json.dumps(precios, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    clave = caja["secreto_precios"].encode("utf-8")
+    firma = hmac.new(clave, cuerpo.encode("utf-8"), hashlib.sha256).hexdigest()
+    return {
+        "precios": precios,
+        "firma": firma,
+        "algoritmo": "HMAC-SHA256",
+        "emitido": datetime.utcnow().isoformat(),
+        "tasa_ves": nob.tasa_bcv_operativa,
+    }
+
+
+@app.get("/api/v1/alpez/cajas")
+def listar_cajas():
+    """Estado de cada caja: si está conectada, cuántas ventas lleva y qué alertas tiene."""
+    cajas = [_caja_publica(c) for c in CAJAS_AGENTE.values()]
+    cajas.sort(key=lambda c: (c["tienda"], c["register_id"]))
+    return {
+        "cajas": cajas,
+        "tolerancia_latido_seg": LATIDO_TOLERANCIA_SEG,
+        "alertas": AUDITORIA_CAJAS[-40:],
+        "descarga_agente": os.environ.get(
+            "ALPEZ_CAJA_DESCARGA",
+            "https://github.com/travelelidep/Alpez/releases/latest/download/AlpezCaja.exe",
+        ),
+    }
+
+
+@app.post("/api/v1/alpez/cajas")
+def alta_caja(payload: CajaIn, request: Request):
+    """Da de alta una caja y entrega su token una sola vez. Solo con la clave de gerencia."""
+    _exigir_clave_gerencia(request)
+    register_id = payload.register_id.strip().upper()
+    if not re.match(r"^[A-Z0-9\-]{4,40}$", register_id):
+        raise HTTPException(400, "Código de caja inválido: usa letras, números y guiones (4 a 40).")
+    if register_id in CAJAS_AGENTE and CAJAS_AGENTE[register_id].get("activo", True):
+        raise HTTPException(409, "Esa caja ya existe. Pide un token nuevo si el anterior se perdió.")
+    token = secrets.token_urlsafe(32)
+    secreto_precios = secrets.token_hex(32)
+    sal = secrets.token_hex(8)
+    CAJAS_AGENTE[register_id] = {
+        "register_id": register_id,
+        "nombre": payload.nombre.strip()[:60],
+        "tienda": payload.tienda.strip()[:60],
+        "cajero": payload.cajero.strip()[:60],
+        "sal": sal,
+        "token_hash": _hash_token_caja(token, sal),
+        "secreto_precios": secreto_precios,
+        "activo": True,
+        "creado_en": datetime.utcnow().isoformat(),
+        "ultimo_latido": 0,
+        "ip": "",
+        "version": "",
+        "equipo": "",
+        "pendientes": 0,
+        "ventas": 0,
+        "monto_usd": 0.0,
+        "alertas": 0,
+        "facturas": [],
+    }
+    # La caja también existe para el arqueo, así sus movimientos caen en el mismo sitio.
+    caja_agent.cajas[register_id] = {
+        "tienda": payload.tienda.strip() or "Sin tienda",
+        "cajero": payload.cajero.strip() or payload.nombre.strip() or "Caja",
+        "estado": "ABIERTA",
+        "saldo_usd": 0.0,
+        "saldo_ves": 0.0,
+        "entradas_usd": 0.0,
+        "salidas_usd": 0.0,
+    }
+    sec.registrar_evento_blindado({
+        "evento": "CAJA_REGISTRADA",
+        "register_id": register_id,
+        "tienda": payload.tienda.strip(),
+        "nombre": payload.nombre.strip(),
+        "ip": request.client.host if request.client else "",
+    })
+    return {
+        "status": "CAJA_REGISTRADA",
+        "caja": _caja_publica(CAJAS_AGENTE[register_id]),
+        "token": token,
+        "secreto_precios": secreto_precios,
+        "aviso": "Copia token y secreto_precios en alpez_caja.config.json: no se vuelven a mostrar.",
+    }
+
+
+@app.post("/api/v1/alpez/cajas/{register_id}/token")
+def renovar_token_caja(register_id: str, request: Request):
+    """Si el token se filtró o se perdió el pendrive, se rota sin perder el historial."""
+    _exigir_clave_gerencia(request)
+    caja = CAJAS_AGENTE.get(register_id.upper())
+    if not caja:
+        raise HTTPException(404, "Caja no registrada.")
+    token = secrets.token_urlsafe(32)
+    caja["sal"] = secrets.token_hex(8)
+    caja["token_hash"] = _hash_token_caja(token, caja["sal"])
+    caja["secreto_precios"] = secrets.token_hex(32)
+    caja["activo"] = True
+    sec.registrar_evento_blindado({"evento": "TOKEN_CAJA_ROTADO", "register_id": caja["register_id"]})
+    return {
+        "status": "TOKEN_ROTADO",
+        "register_id": caja["register_id"],
+        "token": token,
+        "secreto_precios": caja["secreto_precios"],
+    }
+
+
+@app.delete("/api/v1/alpez/cajas/{register_id}")
+def baja_caja(register_id: str, request: Request):
+    _exigir_clave_gerencia(request)
+    caja = CAJAS_AGENTE.get(register_id.upper())
+    if not caja:
+        raise HTTPException(404, "Caja no registrada.")
+    caja["activo"] = False
+    sec.registrar_evento_blindado({"evento": "CAJA_DADA_DE_BAJA", "register_id": caja["register_id"]})
+    return {"status": "CAJA_DADA_DE_BAJA", "register_id": caja["register_id"]}
+
+
+@app.post("/api/v1/alpez/cajas/latido")
+def latido_caja(payload: LatidoIn, request: Request):
+    """El agente avisa que está vivo y se lleva los precios firmados del día."""
+    caja = _exigir_caja(request)
+    antes = caja.get("ultimo_latido") or 0
+    ahora = time.time()
+    if antes and ahora - antes > VENTA_DIFERIDA_ALERTA_SEG:
+        _alerta_caja(caja, "CAJA_ESTUVO_DESCONECTADA", "MEDIA",
+                     f"La caja estuvo {int((ahora - antes) // 60)} minutos sin reportar.",
+                     {"minutos": int((ahora - antes) // 60)})
+    caja["ultimo_latido"] = ahora
+    caja["version"] = payload.version[:20]
+    caja["equipo"] = payload.equipo[:80]
+    caja["pendientes"] = max(0, min(payload.pendientes, 100000))
+    return {
+        "status": "LATIDO_OK",
+        "caja": _caja_publica(caja),
+        "hora_servidor": datetime.utcnow().isoformat(),
+        **(_firmar_precios(_precios_para_caja(), caja)),
+    }
+
+
+@app.post("/api/v1/alpez/cajas/ventas")
+def ventas_de_caja(payload: LoteVentasIn, request: Request):
+    """Recibe las ventas cobradas en la caja, aunque hayan llegado tarde por falta de internet."""
+    caja = _exigir_caja(request)
+    if len(payload.ventas) > MAX_VENTAS_POR_LOTE:
+        raise HTTPException(413, f"Máximo {MAX_VENTAS_POR_LOTE} ventas por lote.")
+    precios = {p["sku"]: p for p in _precios_para_caja()}
+    ahora = time.time()
+    resultados = []
+    for venta in payload.ventas:
+        if venta.venta_id in caja.setdefault("ventas_ids", []):
+            resultados.append({"venta_id": venta.venta_id, "status": "YA_REGISTRADA"})
+            continue
+        total_servidor = 0.0
+        descuadre = 0.0
+        detalle = []
+        for item in venta.items:
+            sku = str(item.get("sku", "")).upper()
+            cantidad = int(item.get("cantidad", 0) or 0)
+            precio_caja = float(item.get("precio_usd", 0) or 0)
+            producto = precios.get(sku)
+            if not producto or cantidad <= 0:
+                continue
+            referencia = producto["precio_unidad"] if cantidad < producto["unidades_bulto"] else producto["precio_bulto"]
+            total_servidor += referencia * cantidad
+            if precio_caja and abs(precio_caja - referencia) / referencia * 100 > TOLERANCIA_PRECIO_PCT:
+                descuadre += (precio_caja - referencia) * cantidad
+                detalle.append(f"{sku}: caja ${precio_caja:.2f} vs lista ${referencia:.2f}")
+        if detalle:
+            _alerta_caja(caja, "PRECIO_FUERA_DE_LISTA", "ALTA",
+                         f"Venta {venta.venta_id} con precio distinto al de la lista.",
+                         {"venta_id": venta.venta_id, "detalle": detalle[:5],
+                          "descuadre_usd": round(descuadre, 2)})
+        if venta.numero_factura:
+            if venta.numero_factura in caja["facturas"]:
+                _alerta_caja(caja, "FACTURA_FISCAL_REPETIDA", "CRITICA",
+                             f"El número de factura {venta.numero_factura} ya estaba registrado.",
+                             {"venta_id": venta.venta_id, "factura": venta.numero_factura})
+            else:
+                caja["facturas"].append(venta.numero_factura)
+                del caja["facturas"][:-500]
+        if venta.fecha:
+            try:
+                cuando = datetime.fromisoformat(venta.fecha.replace("Z", ""))
+                retraso = (datetime.utcnow() - cuando).total_seconds()
+            except ValueError:
+                retraso = 0
+            if retraso > VENTA_DIFERIDA_ALERTA_SEG:
+                _alerta_caja(caja, "VENTA_DIFERIDA", "MEDIA",
+                             f"Venta {venta.venta_id} llegó {int(retraso // 60)} minutos después de cobrada.",
+                             {"venta_id": venta.venta_id, "minutos": int(retraso // 60)})
+        monto = round(float(venta.total_usd or total_servidor), 2)
+        if not venta.anulada:
+            caja["ventas"] = caja.get("ventas", 0) + 1
+            caja["monto_usd"] = round(caja.get("monto_usd", 0.0) + monto, 2)
+            resultado_caja = caja_agent.registrar_movimiento_caja(
+                caja["register_id"], "IN", _metodo_caja(venta.metodo_pago),
+                venta.banco_codigo, venta.referencia or venta.venta_id,
+                monto, nob.tasa_bcv_operativa,
+                f"Venta caja {venta.numero_factura or venta.venta_id}",
+            )
+        else:
+            resultado_caja = {"status": "ANULADA"}
+            _alerta_caja(caja, "VENTA_ANULADA", "MEDIA",
+                         f"La caja reportó la anulación de la venta {venta.venta_id}.",
+                         {"venta_id": venta.venta_id})
+        caja.setdefault("ventas_ids", []).append(venta.venta_id)
+        del caja["ventas_ids"][:-2000]
+        sec.registrar_evento_blindado({
+            "evento": "VENTA_CAJA",
+            "register_id": caja["register_id"],
+            "venta_id": venta.venta_id,
+            "total_usd": monto,
+            "numero_factura": venta.numero_factura,
+            "numero_control": venta.numero_control,
+            "metodo_pago": venta.metodo_pago,
+            "descuadre_usd": round(descuadre, 2),
+            "recibida": datetime.utcnow().isoformat(),
+        })
+        resultados.append({
+            "venta_id": venta.venta_id,
+            "status": resultado_caja.get("status", "REGISTRADA"),
+            "total_usd": monto,
+            "total_lista_usd": round(total_servidor, 2),
+            "descuadre_usd": round(descuadre, 2),
+        })
+    caja["ultimo_latido"] = ahora
+    return {"status": "LOTE_PROCESADO", "resultados": resultados, "caja": _caja_publica(caja)}
+
+
+@app.post("/api/v1/alpez/cajas/eventos")
+def eventos_de_caja(payload: LoteEventosIn, request: Request):
+    """Lo que pasa en el mostrador y no es una venta: gaveta, anulaciones, descuentos."""
+    caja = _exigir_caja(request)
+    tipos = {
+        "GAVETA_SIN_VENTA": ("ALTA", "Abrieron la gaveta sin una venta que lo justifique."),
+        "ANULACION": ("ALTA", "Anularon una venta después de cobrarla."),
+        "DESCUENTO": ("MEDIA", "Aplicaron un descuento que no viene de la lista."),
+        "SIN_INTERNET": ("BAJA", "La caja perdió internet y siguió vendiendo en cola."),
+        "CAMBIO_PRECIO_LOCAL": ("CRITICA", "Cambiaron un precio en la caja sin pasar por gerencia."),
+        "ERROR_IMPRESORA": ("MEDIA", "La impresora fiscal falló."),
+    }
+    registrados = []
+    for evento in payload.eventos[:100]:
+        severidad, texto = tipos.get(evento.tipo, ("MEDIA", "Evento reportado por la caja."))
+        registrados.append(_alerta_caja(
+            caja, evento.tipo, severidad,
+            f"{texto} {evento.detalle}"[:300],
+            {"cuando_caja": evento.cuando},
+        ))
+    return {"status": "EVENTOS_REGISTRADOS", "total": len(registrados), "eventos": registrados}
+
+
+@app.get("/api/v1/alpez/cajas/precios")
+def precios_de_caja(request: Request):
+    """Lista de precios firmada. La caja la cachea para seguir vendiendo sin internet."""
+    _exigir_caja(request)
+    return _firmar_precios(_precios_para_caja(), _exigir_caja(request))
+
+
+@app.get("/api/v1/alpez/cajas/auditoria")
+def auditoria_de_cajas():
+    return {
+        "cajas": [_caja_publica(c) for c in CAJAS_AGENTE.values()],
+        "alertas": AUDITORIA_CAJAS[-60:],
+        "reglas": {
+            "tolerancia_latido_seg": LATIDO_TOLERANCIA_SEG,
+            "venta_diferida_alerta_seg": VENTA_DIFERIDA_ALERTA_SEG,
+            "tolerancia_precio_pct": TOLERANCIA_PRECIO_PCT,
+        },
     }
 
 

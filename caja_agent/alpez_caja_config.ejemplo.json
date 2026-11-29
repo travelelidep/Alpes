@@ -1,0 +1,18 @@
+{
+  "servidor": "https://work-1-hfkcjzvnouanpmuv.prod-runtime.all-hands.dev",
+  "caja_id": "TIENDA-NORTE-CAJA-01",
+  "token": "pega-aqui-el-token-que-entrega-el-panel",
+  "secreto_precios": "pega-aqui-el-secreto_precios-que-entrega-el-panel",
+  "tienda": "Sucursal Bella Vista",
+  "cajero": "María Fernanda López",
+  "puerto_local": 8090,
+  "directorio_datos": "datos",
+  "impresora": {
+    "modo": "archivo",
+    "archivo": "ventas_caja.csv",
+    "cada_seg": 60,
+    "puente": "puente_ejemplo.py",
+    "marca": "HKA",
+    "modelo": "HKA 2000"
+  }
+}

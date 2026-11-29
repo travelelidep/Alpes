@@ -420,6 +420,35 @@
     </div>
 
     <div class="card">
+      <span class="tag tag-blue">CAJAS REGISTRADORAS</span>
+      <h3>Cajas de las tiendas y su agente</h3>
+      <p style="font-size:0.8rem;color:var(--muted);margin-top:4px;">
+        Cada caja tiene su propio token y su programa (AlpezCaja) en la PC del mostrador.
+        La caja avisa cada 30 segundos; si deja de avisar, aquí se ve.
+      </p>
+      <div id="cajas-estado" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Cargando cajas…</p></div>
+      <div id="cajas-tabla" style="margin-top:10px;"></div>
+      <div id="cajas-alertas" style="margin-top:12px;"></div>
+
+      <div style="margin-top:14px;border-top:1px dashed var(--border);padding-top:12px;">
+        <p style="font-size:0.8rem;color:var(--muted);margin-bottom:8px;">
+          Alta de caja: exige la clave de gerencia. Al guardar se entregan el token y el secreto de precios
+          una sola vez; se copian en el archivo <code>alpez_caja.config.json</code> de esa PC.
+        </p>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <input id="c-id" placeholder="TIENDA-NORTE-CAJA-01" style="flex:1;min-width:150px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+          <input id="c-nombre" placeholder="Caja 1" style="flex:1;min-width:110px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+          <input id="c-tienda" placeholder="Sucursal Bella Vista" style="flex:1;min-width:150px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+          <input id="c-cajero" placeholder="Cajero (opcional)" style="flex:1;min-width:140px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+          <input id="c-clave" type="password" placeholder="Clave de gerencia" style="flex:1;min-width:140px;padding:9px;border-radius:8px;border:1px solid var(--border);background:var(--card-soft);color:var(--text);" />
+          <button class="btn" style="width:auto;padding:9px 16px;" onclick="altaCaja()">Registrar caja</button>
+        </div>
+        <div id="c-resultado" style="font-size:0.8rem;margin-top:8px;"></div>
+        <div id="c-descarga" style="margin-top:10px;"></div>
+      </div>
+    </div>
+
+    <div class="card">
       <span class="tag tag-red">ALERTAS</span>
       <h3>Alertas de seguridad</h3>
       <div id="alertas-lista" style="margin-top:10px;"><p style="color:var(--muted);font-size:0.82rem;">Sin alertas.</p></div>
@@ -1104,18 +1133,129 @@
 
   async function refreshSeguridad() {
     try {
-      const [seg, precios, personal] = await Promise.all([
+      const [seg, precios, personal, cajas] = await Promise.all([
         api("/api/v1/alpez/seguridad"),
         api("/api/v1/alpez/auditoria/precios"),
         api("/api/v1/alpez/trabajadores"),
+        api("/api/v1/alpez/cajas").catch(() => ({ cajas: [], alertas: [] })),
       ]);
       renderSeguridad(seg);
       renderPrecios(precios);
       renderPersonal(personal);
+      renderCajas(cajas);
       renderAlertas(seg.alertas || []);
     } catch (e) {
       document.getElementById("seguridad-estado").innerHTML =
         `<p style="color:var(--accent);font-size:0.82rem;">No se pudo leer la auditoría: ${escapar(e.message)}</p>`;
+    }
+  }
+
+  function renderCajas(data) {
+    const cajas = data.cajas || [];
+    const conectadas = cajas.filter(c => c.conectada && c.activo).length;
+    document.getElementById("cajas-estado").innerHTML = `
+      <p style="font-size:0.86rem;">
+        ${conectadas === cajas.length && cajas.length ? "🟢" : "🟠"} <strong>${conectadas}</strong> de
+        <strong>${cajas.length}</strong> caja(s) reportando
+        · tolerancia ${data.tolerancia_latido_seg || 180} s
+      </p>`;
+    document.getElementById("cajas-tabla").innerHTML = cajas.length === 0
+      ? `<p style="color:var(--muted);font-size:0.82rem;">Todavía no hay cajas registradas.</p>`
+      : `<table style="width:100%;border-collapse:collapse;font-size:0.8rem;">
+           <tr><th style="text-align:left;padding:6px 4px;">Caja</th>
+               <th style="text-align:left;padding:6px 4px;">Tienda</th>
+               <th style="text-align:left;padding:6px 4px;">Estado</th>
+               <th style="text-align:left;padding:6px 4px;">Ventas</th>
+               <th style="text-align:left;padding:6px 4px;">Monto</th>
+               <th style="text-align:left;padding:6px 4px;">Último aviso</th>
+               <th style="text-align:left;padding:6px 4px;">Alertas</th>
+               <th></th></tr>
+           ${cajas.map(c => `<tr>
+             <td style="padding:6px 4px;"><strong>${escapar(c.nombre || c.register_id)}</strong><br>
+               <span style="color:var(--muted);font-size:0.74rem;">${escapar(c.register_id)}</span></td>
+             <td style="padding:6px 4px;">${escapar(c.tienda)}</td>
+             <td style="padding:6px 4px;">
+               <span class="tag ${c.conectada && c.activo ? "tag-green" : "tag-red"}">
+                 ${c.activo ? (c.conectada ? "EN LÍNEA" : "SIN AVISO") : "DE BAJA"}</span>
+               ${c.pendientes ? `<br><span style="font-size:0.72rem;color:var(--muted);">${c.pendientes} en cola</span>` : ""}</td>
+             <td style="padding:6px 4px;">${c.ventas}</td>
+             <td style="padding:6px 4px;">$${Number(c.monto_usd || 0).toFixed(2)}</td>
+             <td style="padding:6px 4px;font-size:0.75rem;">
+               ${c.seg_sin_latido === null ? "nunca" : "hace " + c.seg_sin_latido + " s"}
+               ${c.version ? `<br><span style="color:var(--muted);">v${escapar(c.version)}</span>` : ""}</td>
+             <td style="padding:6px 4px;">${c.alertas}</td>
+             <td style="padding:6px 4px;">
+               <button class="btn" style="width:auto;padding:4px 8px;font-size:0.7rem;"
+                       onclick="rotarTokenCaja('${escapar(c.register_id)}')">Nuevo token</button></td>
+           </tr>`).join("")}
+         </table>`;
+    const alertas = (data.alertas || []).slice(-8).reverse();
+    document.getElementById("cajas-alertas").innerHTML = alertas.length === 0
+      ? ""
+      : `<p style="font-size:0.78rem;color:var(--muted);margin-bottom:4px;">Últimas alertas de cajas</p>
+         <ul style="font-size:0.78rem;color:var(--muted);margin:0 0 0 16px;line-height:1.5;">
+           ${alertas.map(a => `<li><strong>${escapar(a.tipo)}</strong> · ${escapar(a.caja || "")} ·
+             ${escapar(a.detalle || "")}</li>`).join("")}
+         </ul>`;
+    document.getElementById("c-descarga").innerHTML = data.descarga_agente
+      ? `<a class="btn" style="display:inline-block;width:auto;padding:9px 14px;text-decoration:none;"
+            href="${escapar(data.descarga_agente)}" target="_blank" rel="noopener">
+            Descargar AlpezCaja para la PC del mostrador</a>
+         <span style="font-size:0.75rem;color:var(--muted);margin-left:8px;">
+           Instalador portable de Windows · también corre con Python 3.10+</span>`
+      : "";
+  }
+
+  async function altaCaja() {
+    const cuerpo = {
+      register_id: document.getElementById("c-id").value.trim(),
+      nombre: document.getElementById("c-nombre").value.trim(),
+      tienda: document.getElementById("c-tienda").value.trim(),
+      cajero: document.getElementById("c-cajero").value.trim(),
+    };
+    const clave = document.getElementById("c-clave").value;
+    const salida = document.getElementById("c-resultado");
+    if (!cuerpo.register_id || !cuerpo.nombre || !cuerpo.tienda) {
+      salida.innerHTML = `<span style="color:var(--accent);">Falta el código, el nombre o la tienda.</span>`;
+      return;
+    }
+    try {
+      const respuesta = await fetch("/api/v1/alpez/cajas", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "X-Alpez-Clave": clave },
+        body: JSON.stringify(cuerpo),
+      });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.detail || "No se pudo registrar la caja.");
+      salida.innerHTML = `
+        <p style="color:#1E8449;margin-bottom:6px;">Caja registrada. Copia estos dos datos en la PC del mostrador:</p>
+        <div class="hash-box" style="font-size:0.75rem;">token: ${escapar(datos.token)}
+secreto_precios: ${escapar(datos.secreto_precios)}</div>
+        <p style="color:var(--muted);font-size:0.76rem;margin-top:6px;">
+          No se vuelven a mostrar. Si se pierden, usa "Nuevo token" en la tabla.</p>`;
+      refreshSeguridad();
+    } catch (e) {
+      salida.innerHTML = `<span style="color:var(--accent);">${escapar(e.message)}</span>`;
+    }
+  }
+
+  async function rotarTokenCaja(registerId) {
+    const clave = prompt("Clave de gerencia para emitir un token nuevo a " + registerId);
+    if (!clave) return;
+    try {
+      const respuesta = await fetch(`/api/v1/alpez/cajas/${encodeURIComponent(registerId)}/token`, {
+        method: "POST",
+        headers: { "X-Alpez-Clave": clave },
+      });
+      const datos = await respuesta.json();
+      if (!respuesta.ok) throw new Error(datos.detail || "No se pudo renovar el token.");
+      document.getElementById("c-resultado").innerHTML = `
+        <p style="color:#1E8449;margin-bottom:6px;">Token nuevo para ${escapar(registerId)}:</p>
+        <div class="hash-box" style="font-size:0.75rem;">token: ${escapar(datos.token)}
+secreto_precios: ${escapar(datos.secreto_precios)}</div>`;
+      refreshSeguridad();
+    } catch (e) {
+      alert(e.message);
     }
   }
 

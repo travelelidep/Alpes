@@ -1,0 +1,90 @@
+{
+  "_nota": "Registro editable de máquinas e impresoras fiscales que se ven en el mercado venezolano. La autorización la da el SENIAT por providencia administrativa y cambia con el tiempo: antes de instalar una caja, confirma que la providencia de esa máquina está vigente y que su etiqueta coincide con la factura que emite. Si tu marca no está aquí, agrégala: el agente no necesita código nuevo, solo saber cómo leer sus ventas y a qué puerto habla.",
+  "_revisado": "2026-11",
+  "marcas": [
+    {
+      "marca": "HKA",
+      "pais": "Venezuela",
+      "modelos": [
+        "HKA 1200",
+        "HKA 2000",
+        "HKA 2000 II",
+        "HKA 3000"
+      ],
+      "conexion": "USB / Serial RS-232",
+      "integracion": "puente",
+      "notas": "Familia muy usada en comercios venezolanos. Se maneja con el controlador del proveedor; el agente le habla por un puente (puente_ejemplo.py) que llama a la DLL del fabricante."
+    },
+    {
+      "marca": "Bematech",
+      "pais": "Brasil",
+      "modelos": [
+        "MP-4000 TH FI",
+        "MP-4200 TH FI",
+        "MP-5100 TH FI"
+      ],
+      "conexion": "USB / Serial / Ethernet",
+      "integracion": "puente",
+      "notas": "Muy común en Latinoamérica. Trae su propia librería de comandos fiscales; se integra igual que HKA, con puente."
+    },
+    {
+      "marca": "Daruma",
+      "pais": "Brasil",
+      "modelos": [
+        "DR-800 FI",
+        "DR-700 FI"
+      ],
+      "conexion": "Serial / USB",
+      "integracion": "puente",
+      "notas": "Se programa por comandos fiscales del fabricante. Requiere el manual de integración del distribuidor."
+    },
+    {
+      "marca": "Sweda",
+      "pais": "Brasil",
+      "modelos": [
+        "SP-700 FI"
+      ],
+      "conexion": "Serial",
+      "integracion": "puente",
+      "notas": "Presente en comercios pequeños. Verificar providencia vigente antes de usarla."
+    },
+    {
+      "marca": "Epson",
+      "pais": "Japón",
+      "modelos": [
+        "TM-T88 (versión fiscal)",
+        "TM-U220 (versión fiscal)"
+      ],
+      "conexion": "USB / Serial / Ethernet",
+      "integracion": "puente",
+      "notas": "Ojo: la versión fiscal es distinta de la impresora de recibos normal. Si el modelo no trae módulo fiscal, sirve para el comprobante interno pero no para la factura."
+    },
+    {
+      "marca": "NCR",
+      "pais": "Estados Unidos",
+      "modelos": [
+        "NCR 7197 (versión fiscal)",
+        "NCR RealPOS con módulo fiscal"
+      ],
+      "conexion": "USB / Serial",
+      "integracion": "puente",
+      "notas": "Suele venir con software de caja propio; en ese caso el agente lee la exportación del software en vez de hablarle a la impresora."
+    },
+    {
+      "marca": "Genérico / sin fiscal",
+      "pais": "-",
+      "modelos": [
+        "Impresora térmica ESC/POS",
+        "Impresora matricial con driver Windows"
+      ],
+      "conexion": "USB / Serial / Red",
+      "integracion": "archivo",
+      "notas": "Para comercios que llevan la factura fiscal en la máquina del proveedor y solo necesitan comprobante interno y control de auditoría."
+    }
+  ],
+  "modos_de_integracion": {
+    "archivo": "El agente lee un archivo de texto o CSV que exporta el programa de caja que ya existe. No necesita tocar la impresora.",
+    "simulado": "Genera ventas de prueba. Sirve para demostrar el sistema y capacitar cajeros sin tocar la caja real.",
+    "puente": "Un archivo puente_<marca>.py, escrito una vez con el manual del fabricante, le entrega al agente la lista de ventas. El agente no cambia."
+  }
+}

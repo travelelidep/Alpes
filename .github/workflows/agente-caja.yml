@@ -1,0 +1,69 @@
+name: Agente de caja (AlpezCaja)
+
+# Publica AlpezCaja.exe en la sección Releases del repositorio, que es el enlace
+# que reparte el panel de gerencia. Se dispara al empujar un tag caja-v*, o a mano
+# desde la pestaña Actions (queda como artefacto descargable del run).
+
+on:
+  push:
+    tags:
+      - "caja-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: AlpezCaja.exe (Windows)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar PyInstaller
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Construir el ejecutable
+        working-directory: caja_agent
+        run: >
+          pyinstaller --onefile --name AlpezCaja
+          --add-data "alpez_marcas_fiscales.json;."
+          --collect-submodules alpez_caja_fuentes
+          alpez_caja_agente.py
+
+      - name: Armar el paquete portable
+        working-directory: caja_agent
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path paquete | Out-Null
+          Copy-Item dist\AlpezCaja.exe paquete\
+          Copy-Item alpez_caja_config.ejemplo.json paquete\
+          Copy-Item alpez_marcas_fiscales.json paquete\
+          Copy-Item puente_ejemplo.py paquete\
+          Copy-Item LEEME.md paquete\
+          Copy-Item alpez_caja_agente.py, alpez_caja_fuentes.py paquete\
+          Copy-Item arrancar_caja.bat paquete\
+          Compress-Archive -Path paquete\* -DestinationPath AlpezCaja-portable.zip -Force
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AlpezCaja-windows
+          path: |
+            caja_agent/dist/AlpezCaja.exe
+            caja_agent/AlpezCaja-portable.zip
+
+      - name: Publicar la release con el ejecutable
+        if: startsWith(github.ref, 'refs/tags/caja-v')
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" `
+            "caja_agent/dist/AlpezCaja.exe" `
+            "caja_agent/AlpezCaja-portable.zip" `
+            --title "Alpez Caja ${{ github.ref_name }}" `
+            --notes "Agente de caja para las PC de las tiendas. Descarga AlpezCaja.exe, copia al lado alpez_caja.config.json con el token que entrega el panel de gerencia y ejecuta."

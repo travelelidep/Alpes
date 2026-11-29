@@ -6,3 +6,10 @@ alpez_secreto_local.txt
 alpez_trabajadores.json
 alpez_clave_gerencia.txt
 alpez_estado.db
+caja_agent/alpez_caja.config.json
+caja_agent/datos/
+caja_agent/build/
+caja_agent/dist/
+caja_agent/paquete/
+*.spec
+caja_agent/ventas_caja.csv
