@@ -197,7 +197,53 @@ def main():
         validar("lo publicado llega a la tienda", nuevo["producto"]["sku"] in skus)
         validar("lo desmarcado no se publica", oculto["producto"]["sku"] not in skus)
 
+        print("Registro de la tienda")
+        tienda_app = {
+            "tipo_documento": "RIF",
+            "documento": "J-50489210-4",
+            "nombre_tienda": "Bodega La Esperanza",
+            "telefono": "0424-5556677",
+            "direccion": "Av. 5 con calle 79, Santa Rita, local 2",
+            "zone": "MARACAIBO_NORTE",
+            "contacto": "Jesús Bracho",
+        }
+        estado, registro = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", tienda_app)
+        validar("la tienda se registra con su RIF",
+                estado == 200 and registro["cliente"]["cliente_id"].startswith("TIENDA-"),
+                str(registro)[:200])
+        cliente_id = registro["cliente"]["cliente_id"]
+        validar("el RIF queda normalizado", registro["cliente"]["documento"] == "J-50489210-4",
+                registro["cliente"].get("documento", ""))
+        validar("la tienda queda en su ruta", registro["cliente"]["route_id"] == "RUTA-NORTE")
+
+        estado, otra_vez = pedir(base, "/api/v1/alpez/tienda/clientes", "POST",
+                                 {**tienda_app, "nombre_tienda": "Bodega La Esperanza (nueva)"})
+        validar("volver a registrarse actualiza en vez de duplicar",
+                estado == 200 and otra_vez["cliente"]["cliente_id"] == cliente_id
+                and otra_vez["actualizado"] is True, str(otra_vez)[:160])
+
+        estado, _ = pedir(base, "/api/v1/alpez/tienda/clientes", "POST",
+                          {**tienda_app, "telefono": "0414-1112233"})
+        validar("otro teléfono con el mismo RIF se rechaza", estado == 409)
+
+        estado, _ = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", {**tienda_app, "documento": "J-123"})
+        validar("un RIF mal formado se rechaza", estado == 422)
+        estado, _ = pedir(base, "/api/v1/alpez/tienda/clientes", "POST",
+                          {**tienda_app, "tipo_documento": "CEDULA", "documento": "12"})
+        validar("una cédula mal formada se rechaza", estado == 422)
+        estado, solo_digitos = pedir(base, "/api/v1/alpez/tienda/clientes", "POST",
+                                     {**tienda_app, "tipo_documento": "CEDULA",
+                                      "documento": "12345678", "nombre_tienda": "Abastos Doña Ana"})
+        validar("la cédula sin letra se completa como V-",
+                estado == 200 and solo_digitos["cliente"]["documento"] == "V-12345678",
+                str(solo_digitos)[:160])
+        estado, _ = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", {**tienda_app, "zone": "CARACAS"})
+        validar("registro fuera de zona se rechaza", estado == 422)
+        estado, _ = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", {**tienda_app, "direccion": "Calle 1"})
+        validar("registro sin dirección completa se rechaza", estado == 422)
+
         pedido_app = {
+            "cliente_id": cliente_id,
             "customer_name": "Jesús Bracho",
             "customer_phone": "0424-5556677",
             "customer_address": "Av. 5 con calle 79, Santa Rita",
@@ -231,8 +277,18 @@ def main():
         estado, hojas = pedir(base, "/api/v1/alpez/apps/ruta/manifiestos", cabeceras=cab_ruta)
         validar("el chofer ve su manifiesto", estado == 200 and any(m["manifest_id"] == manifest_id for m in hojas["manifiestos"]))
         estado, hoja = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}", cabeceras=cab_ruta)
+        parada_app = next((p for p in hoja["paradas"] if p["order_id"] == orden_app), {})
         validar("la hoja de ruta trae dirección y teléfono",
-                estado == 200 and any(p["order_id"] == orden_app and p["direccion"] for p in hoja["paradas"]))
+                estado == 200 and parada_app.get("direccion") and parada_app.get("telefono"))
+        validar("la hoja de ruta dice a qué tienda llevar la mercancía",
+                parada_app.get("tienda", "").startswith("Bodega La Esperanza")
+                and parada_app.get("documento") == "J-50489210-4", str(parada_app)[:200])
+        estado, tiendas_despacho = pedir(base, "/api/v1/alpez/apps/despacho/clientes", cabeceras=cab_despacho)
+        nombres = [t["nombre_tienda"] for t in tiendas_despacho.get("clientes", [])]
+        validar("despacho ve el registro de tiendas",
+                estado == 200 and "Bodega La Esperanza (nueva)" in nombres, str(nombres))
+        estado, sin_token = pedir(base, "/api/v1/alpez/apps/despacho/clientes")
+        validar("las tiendas no se listan sin token", estado == 401)
         estado, posicion = pedir(base, f"/api/v1/alpez/apps/ruta/manifiestos/{manifest_id}/posicion", "POST",
                                  {"lat": 10.6540, "lon": -71.6400}, cabeceras=cab_ruta)
         validar("el chofer comparte su ubicación", estado == 200 and posicion["posicion"]["lat"] == 10.654)
@@ -250,7 +306,19 @@ def main():
         validar("el chofer marca la entrega", estado == 200 and novedad["status"] == "ENTREGADO")
 
         print("Pedido del consumidor")
+        estado, tienda_sur = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", {
+            "tipo_documento": "CEDULA", "documento": "V-18765432",
+            "nombre_tienda": "Abastos Bella Vista",
+            "telefono": "0414-7654321",
+            "direccion": "Calle 77 con Av. 12, Bella Vista, casa 3",
+            "zone": "MARACAIBO_NORTE", "contacto": "Yulimar Chacín",
+        })
+        validar("una persona natural se registra con cédula",
+                estado == 200 and tienda_sur["cliente"]["tipo_documento"] == "CEDULA", str(tienda_sur)[:160])
+        cliente_sur = tienda_sur["cliente"]["cliente_id"]
+
         pedido = {
+            "cliente_id": cliente_sur,
             "customer_name": "Yulimar Chacín",
             "customer_phone": "0414-7654321",
             "customer_address": "Calle 77 con Av. 12, Bella Vista, casa 3",
@@ -279,10 +347,13 @@ def main():
         validar("rechaza referencia repetida", estado == 409)
         estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-4", "pay_ref": "PRUEBA-7702", "items": [{"sku": "HAR-PAN-1KG", "qty": 90000}]})
         validar("rechaza stock insuficiente", estado == 400 and "Solo quedan" in respuesta["detail"])
-        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-5", "customer_address": ""})
-        validar("rechaza dirección vacía", estado == 422)
-        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {**pedido, "idempotency_key": "clave-e2e-6", "zone": "CARACAS"})
-        validar("rechaza zona no cubierta", estado == 422)
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST",
+                                  {**pedido, "cliente_id": "", "idempotency_key": "clave-e2e-5"})
+        validar("sin tienda registrada no hay pedido", estado == 422 and "Registra" in respuesta["detail"],
+                str(respuesta)[:120])
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST",
+                                  {**pedido, "customer_phone": "0424-0000000", "idempotency_key": "clave-e2e-6"})
+        validar("un teléfono que no es de la tienda se rechaza", estado == 403)
 
         print("Rastreo del pedido")
         estado, rastreo = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04147654321")
@@ -292,6 +363,13 @@ def main():
         validar("teléfono ajeno no ve el pedido", estado == 403)
         validar("el rastreo no expone el costo unitario",
                 all("unit_cost_usd" not in item for item in rastreo["items"]))
+        validar("el rastreo muestra la tienda",
+                rastreo.get("tienda") == "Abastos Bella Vista", str(rastreo.get("tienda")))
+        estado, ficha = pedir(base, f"/api/v1/alpez/tienda/clientes/{cliente_sur}?phone=04147654321")
+        validar("la tienda registrada acumula su pedido",
+                estado == 200 and ficha["cliente"]["pedidos"] == 1, str(ficha)[:160])
+        estado, _ = pedir(base, f"/api/v1/alpez/tienda/clientes/{cliente_sur}?phone=04240000000")
+        validar("la ficha de la tienda exige su teléfono", estado == 404)
 
         estado, resumen = pedir(base, "/api/v1/alpez/referidos")
         carlos = next(r for r in resumen["referidos"] if r["codigo"] == "CARLOS-NORTE")

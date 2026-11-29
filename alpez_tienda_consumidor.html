@@ -201,25 +201,42 @@
 
 <div class="hoja" id="hoja-checkout" role="dialog" aria-modal="true">
   <div class="caja">
-    <h2>Confirmar pedido</h2>
-    <p class="nota">Pago en bolívares o efectivo contra entrega. Verificamos la referencia antes de despachar.</p>
-
-    <label>Nombre y apellido</label>
-    <input id="c-nombre" autocomplete="name" placeholder="María Rodríguez">
+    <h2>Datos de tu tienda</h2>
+    <p class="nota">Con estos datos el despacho sabe a qué tienda llevar la mercancía. Se guardan para tus próximos pedidos.</p>
 
     <div class="dos">
+      <div>
+        <label>Documento</label>
+        <select id="c-tipo-doc" onchange="cambiarTipoDoc()">
+          <option value="RIF">RIF de la tienda (empresa)</option>
+          <option value="CEDULA">Cédula (persona)</option>
+        </select>
+      </div>
+      <div>
+        <label>Número</label>
+        <input id="c-doc" autocomplete="off" placeholder="J-12345678-9" onblur="normalizarDoc()">
+      </div>
+    </div>
+
+    <label>Nombre de la tienda</label>
+    <input id="c-tienda" autocomplete="organization" placeholder="Bodega La Esperanza">
+
+    <div class="dos">
+      <div>
+        <label>Quién recibe el pedido</label>
+        <input id="c-nombre" autocomplete="name" placeholder="María Rodríguez">
+      </div>
       <div>
         <label>Teléfono / WhatsApp</label>
         <input id="c-tel" inputmode="tel" autocomplete="tel" placeholder="0414-1234567">
       </div>
-      <div>
-        <label>Zona de entrega</label>
-        <select id="c-zona"></select>
-      </div>
     </div>
 
-    <label>Dirección de entrega</label>
-    <input id="c-dir" autocomplete="street-address" placeholder="Calle 72 con Av. Bella Vista, casa 14">
+    <label>Dirección donde llevamos la mercancía</label>
+    <input id="c-dir" autocomplete="street-address" placeholder="Calle 72 con Av. Bella Vista, local 4">
+
+    <label>Zona de entrega</label>
+    <select id="c-zona"></select>
 
     <div class="dos">
       <div>
@@ -287,6 +304,7 @@ const estado = {
   geo: null,
   rastreo: null,
   clave: crypto.randomUUID(),
+  tienda: JSON.parse(localStorage.getItem('alpez_tienda') || 'null'),
 };
 
 function guardarCarrito(){
@@ -313,6 +331,50 @@ async function cargarReferido(){
   }
 }
 
+function cambiarTipoDoc(){
+  const tipo = document.getElementById('c-tipo-doc').value;
+  const campo = document.getElementById('c-doc');
+  campo.placeholder = tipo === 'RIF' ? 'J-12345678-9' : 'V-12345678';
+  campo.value = '';
+  campo.focus();
+}
+
+function documentoValido(tipo, bruto){
+  const doc = String(bruto || '').replace(/[\s.]/g, '').toUpperCase();
+  return tipo === 'RIF' ? /^[JVEGPC]-\d{8}-\d$/.test(doc) : /^[VE]-\d{6,9}$/.test(doc);
+}
+
+function normalizarDoc(){
+  const tipo = document.getElementById('c-tipo-doc').value;
+  const campo = document.getElementById('c-doc');
+  let doc = campo.value.replace(/[\s.]/g, '').toUpperCase();
+  if (!doc) return;
+  const digitos = doc.replace(/\D/g, '');
+  if (tipo === 'RIF'){
+    const letra = /^[JVEGPC]/.test(doc) ? doc[0] : 'J';
+    if (digitos.length === 9) doc = `${letra}-${digitos.slice(0, 8)}-${digitos.slice(8)}`;
+  } else {
+    const letra = /^[VE]/.test(doc) ? doc[0] : 'V';
+    doc = `${letra}-${digitos}`;
+  }
+  campo.value = doc;
+}
+
+function prefillTienda(){
+  const t = estado.tienda;
+  if (!t) return;
+  document.getElementById('c-tipo-doc').value = t.tipo_documento || 'RIF';
+  document.getElementById('c-doc').value = t.documento || '';
+  document.getElementById('c-tienda').value = t.nombre_tienda || '';
+  document.getElementById('c-nombre').value = t.contacto || '';
+  document.getElementById('c-tel').value = t.telefono || '';
+  document.getElementById('c-dir').value = t.direccion || '';
+  if (t.zone){
+    const zonas = document.getElementById('c-zona');
+    if ([...zonas.options].some(o => o.value === t.zone)) zonas.value = t.zone;
+  }
+}
+
 async function cargar(){
   const r = await fetch('/api/v1/alpez/tienda/catalog');
   const d = await r.json();
@@ -333,6 +395,7 @@ async function cargar(){
   renderCatalogo();
   renderCarrito();
   cambiarMetodo();
+  prefillTienda();
   await cargarReferido();
 }
 
@@ -455,11 +518,27 @@ async function confirmarPedido(){
     return;
   }
 
+  const tipoDoc = document.getElementById('c-tipo-doc').value;
+  const doc = document.getElementById('c-doc').value.trim();
+  const tienda = document.getElementById('c-tienda').value.trim();
+  const tel = document.getElementById('c-tel').value.trim();
+  const dir = document.getElementById('c-dir').value.trim();
+  if (!documentoValido(tipoDoc, doc)){
+    error.textContent = tipoDoc === 'RIF'
+      ? 'El RIF va así: J-12345678-9 (letra, 8 dígitos y un dígito más).'
+      : 'La cédula va así: V-12345678 o E-12345678.';
+    error.style.display = 'block';
+    return;
+  }
+  if (tienda.length < 3 || tel.replace(/\D/g, '').length < 10 || dir.length < 8){
+    error.textContent = 'Completa el nombre de la tienda, el teléfono y la dirección de entrega.';
+    error.style.display = 'block';
+    return;
+  }
+
   const cuerpo = {
     customer_name: document.getElementById('c-nombre').value.trim(),
-    customer_phone: document.getElementById('c-tel').value.trim(),
-    customer_address: document.getElementById('c-dir').value.trim(),
-    zone: document.getElementById('c-zona').value,
+    customer_phone: tel,
     payment_method: document.getElementById('c-metodo').value,
     bank_code: document.getElementById('c-banco').value,
     pay_ref: document.getElementById('c-ref').value.trim(),
@@ -473,6 +552,24 @@ async function confirmarPedido(){
   boton.disabled = true;
   boton.textContent = 'Enviando…';
   try{
+    const rc = await fetch('/api/v1/alpez/tienda/clientes', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({
+        tipo_documento: tipoDoc, documento: doc, nombre_tienda: tienda,
+        telefono: tel, direccion: dir, zone: document.getElementById('c-zona').value,
+        contacto: document.getElementById('c-nombre').value.trim(),
+      })
+    });
+    const registrada = await rc.json();
+    if (!rc.ok){
+      error.textContent = typeof registrada.detail === 'string' ? registrada.detail : 'No pudimos registrar tu tienda.';
+      error.style.display = 'block';
+      return;
+    }
+    estado.tienda = registrada.cliente;
+    localStorage.setItem('alpez_tienda', JSON.stringify(registrada.cliente));
+    cuerpo.cliente_id = registrada.cliente.cliente_id;
+
     const r = await fetch('/api/v1/alpez/tienda/orders', {
       method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(cuerpo)
     });
@@ -500,6 +597,7 @@ function mostrarExito(d){
     ${estado.referido ? `<div class="lin"><span>Atendido por</span><span>${estado.referido.nombre}</span></div>` : ''}
     <div class="lin"><span>Total</span><span>${formatoUSD(d.total_usd)}</span></div>
     <div class="lin"><span>En bolívares</span><span>${formatoVES(d.total_ves)}</span></div>
+    ${d.tienda ? `<div class="lin"><span>Tienda</span><span>${escapar(d.tienda)}</span></div>` : ''}
     <div class="lin"><span>Zona</span><span>${d.zona || ''}</span></div>
     <div class="lin"><span>Factura</span><span>${d.nob_factura || ''}</span></div>`;
   document.getElementById('rastreo-orden').value = d.order_id;
@@ -577,6 +675,7 @@ async function rastrear(){
   resultado.innerHTML = `
     <div class="ok-card" style="margin-top:12px">
       <h2>${d.order_id}</h2>
+      ${d.tienda ? `<p class="nota" style="margin:4px 0 0"><strong>${escapar(d.tienda)}</strong></p>` : ''}
       <p class="nota" style="margin:4px 0 0">${d.direccion || ''}</p>
       <ul class="pasos">
         ${d.pasos.map(p => `<li class="${p.hecho ? 'hecho' : ''}"><span class="punto"></span>${p.paso}</li>`).join('')}

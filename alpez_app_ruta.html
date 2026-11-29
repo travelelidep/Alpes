@@ -158,7 +158,9 @@ function pintarHoja() {
     </div>
     ${h.paradas.map((p) => `
       <div class="parada">
-        <h3>#${p.orden_parada} · ${p.cliente} ${p.estado_entrega === "ENTREGADO" ? '<span class="chip ok">ENTREGADO</span>' : p.estado_entrega === "NO_ENTREGADO" ? '<span class="chip warn">NO ENTREGADO</span>' : ""}</h3>
+        <h3>#${p.orden_parada} · ${p.tienda || p.cliente} ${p.estado_entrega === "ENTREGADO" ? '<span class="chip ok">ENTREGADO</span>' : p.estado_entrega === "NO_ENTREGADO" ? '<span class="chip warn">NO ENTREGADO</span>' : ""}</h3>
+        ${p.tienda && p.tienda !== p.cliente ? `<div class="dir">Recibe: ${p.cliente}</div>` : ""}
+        ${p.documento ? `<div class="dir">${p.documento}</div>` : ""}
         <div class="dir">${p.direccion}</div>
         <div class="dir">${p.telefono} · ${p.monto_usd ? usd(p.monto_usd) : ""} · ${p.metodo_pago || ""}</div>
         ${p.motivo_novedad ? `<div class="dir" style="color:#A23B1C">Novedad: ${p.motivo_novedad}</div>` : ""}

@@ -79,6 +79,30 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 - El inventario guardado se normaliza contra `INVENTARIO_ESQUEMA` al cargar el estado, así una base
   vieja sin `unidades_bulto` no rompe el catálogo.
 
+## Registro de tiendas (quién compra y a dónde se entrega)
+
+- Antes de comprar, el cliente registra su tienda: `POST /api/v1/alpez/tienda/clientes` con
+  `tipo_documento` (`RIF` para empresa, `CEDULA` para persona), `documento`, `nombre_tienda`,
+  `telefono`, `direccion`, `zone` y `contacto` (quién recibe).
+- `_normalizar_documento()` acepta `J-12345678-9` (letras J/V/E/G/P/C + 8 dígitos + verificador) y
+  cédula `V-12345678` o `E-12345678`; solo dígitos se completa como `V-`. El documento canónico es
+  la clave del registro: registrarse otra vez con el mismo documento **actualiza** la ficha
+  (`actualizado: true`) en vez de duplicarla. Mismo documento con otro teléfono → 409, para que
+  nadie se apropie de una tienda ajena.
+- `POST /api/v1/alpez/tienda/orders` exige `cliente_id`. Nombre, teléfono, dirección y zona salen de
+  la ficha, no del formulario: lo que el despacho imprime es lo que la tienda registró. Si el
+  `customer_phone` del pedido no coincide con el de la ficha → 403.
+- La parada del manifiesto lleva `tienda`, `documento`, `cliente` (quien recibe), `telefono` y
+  `direccion`. `GET /api/v1/alpez/apps/despacho/clientes` (token de despacho) lista las tiendas
+  registradas con su pedido acumulado; sin token → 401. No hay listado público: son datos de clientes.
+- `GET /api/v1/alpez/tienda/clientes/{id}?phone=` devuelve la ficha solo con el teléfono registrado,
+  igual que el rastreo del pedido.
+- En `/tienda` el formulario de pago es el registro: guarda la ficha en `localStorage`
+  (`alpez_tienda`) y la precarga en la próxima compra. El límite `MAX_REGISTROS_POR_IP = 12` por
+  `VENTANA_LIMITE_SEG` frena el alta masiva.
+- `CLIENTES_TIENDA` se guarda en el snapshot (`clientes_tienda`), así el registro sobrevive al
+  reinicio igual que cajas y manifiestos.
+
 ## Fotos de producto (carga → tienda)
 
 - El campo `imagen` vive en el mismo dict del producto (`nob.inventario_nob[sku]["imagen"]`), así que

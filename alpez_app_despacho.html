@@ -72,6 +72,13 @@
   </div>
 
   <div class="card">
+    <h2>Tiendas registradas</h2>
+    <p class="hint">Cada tienda deja su RIF o cédula, el nombre y la dirección al comprar. Aquí sabes a dónde llevar la mercancía.</p>
+    <input id="buscar-tienda" type="search" placeholder="Buscar tienda, RIF o cédula…" oninput="pintarTiendas()">
+    <div id="tiendas"></div>
+  </div>
+
+  <div class="card">
     <h2>Manifiestos del día</h2>
     <p class="hint">Asigna chofer y placa. El chofer abre su app y desde ahí comparte la ubicación con el cliente.</p>
     <div id="manifiestos"></div>
@@ -84,7 +91,7 @@
 const parametros = new URLSearchParams(location.search);
 if (parametros.get("t")) localStorage.setItem("alpez_token_despacho", parametros.get("t"));
 const token = localStorage.getItem("alpez_token_despacho") || "";
-const estado = { rutas: [], manifiestos: [], abierto: null };
+const estado = { rutas: [], manifiestos: [], abierto: null, tiendas: [] };
 
 const usd = (n) => "$" + Number(n || 0).toFixed(2);
 
@@ -116,7 +123,7 @@ function pintarRutas() {
       <span class="chip">${usd(r.total_usd)}</span>
       ${r.pedidos.map((p) => `
         <div style="margin-top:6px;color:var(--muted)">
-          ${p.order_id} · ${p.cliente} · ${p.canal}<br>${p.direccion || ""}
+          ${p.order_id} · <b>${p.tienda || p.cliente}</b> · ${p.canal}<br>${p.direccion || ""}
         </div>`).join("")}
       ${r.total_pedidos ? `<button class="btn mini" style="margin-top:8px" onclick="crearManifiesto('${r.route_id}')">Generar manifiesto</button>` : ""}
     </div>`).join("");
@@ -141,6 +148,25 @@ function pintarManifiestos() {
     </div>`).join("") || `<p class="hint">Todavía no hay manifiestos. Genera uno desde la ruta que tenga pedidos.</p>`;
 }
 
+function pintarTiendas() {
+  const caja = document.getElementById("tiendas");
+  const filtro = (document.getElementById("buscar-tienda").value || "").trim().toLowerCase();
+  const lista = estado.tiendas.filter((t) => !filtro ||
+    [t.nombre_tienda, t.documento, t.telefono, t.direccion].join(" ").toLowerCase().includes(filtro));
+  if (!lista.length) {
+    caja.innerHTML = `<p class="hint">${estado.tiendas.length
+      ? "Ninguna tienda coincide con la búsqueda."
+      : "Todavía ninguna tienda se ha registrado desde la tienda en línea."}</p>`;
+    return;
+  }
+  caja.innerHTML = lista.map((t) => `
+    <div class="parada">
+      <span><b>${t.nombre_tienda}</b><br>
+      <span style="color:var(--muted)">${t.tipo_documento} ${t.documento} · ${t.telefono}<br>${t.direccion}</span></span>
+      <span class="chip">${t.zona || t.route_id}</span>
+    </div>`).join("");
+}
+
 async function cargar() {
   try {
     const datos = await api("/api/v1/alpez/apps/despacho/cola");
@@ -151,6 +177,13 @@ async function cargar() {
   } catch (e) {
     document.getElementById("rutas").innerHTML = `<p class="hint">${e.message}</p>`;
   }
+  try {
+    const tiendas = await api("/api/v1/alpez/apps/despacho/clientes");
+    estado.tiendas = tiendas.clientes || [];
+  } catch (e) {
+    estado.tiendas = [];
+  }
+  pintarTiendas();
 }
 
 async function crearManifiesto(routeId) {
@@ -197,7 +230,8 @@ async function ver(manifestId) {
       "<h3>Paradas</h3>" +
       m.hoja_ruta_paradas.map((p) => `
         <div class="parada">
-          <span>#${p.orden_parada} ${p.cliente}<br><span style="color:var(--muted)">${p.direccion}</span>
+          <span>#${p.orden_parada} <b>${p.tienda || p.cliente}</b>${p.documento ? ` · ${p.documento}` : ""}<br>
+          <span style="color:var(--muted)">${p.cliente}${p.telefono ? " · " + p.telefono : ""}<br>${p.direccion}</span>
           ${p.estado_entrega === "NO_ENTREGADO" ? `<br><span class="chip malo">NO ENTREGADO</span> ${p.motivo_novedad || ""}` : ""}</span>
           ${p.estado_entrega === "ENTREGADO"
             ? `<span class="chip ok">ENTREGADO</span>`

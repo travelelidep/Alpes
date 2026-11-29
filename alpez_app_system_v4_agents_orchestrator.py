@@ -625,6 +625,8 @@ class AgenteDistribucionDespacho:
                 "orden_parada": idx,
                 "order_id": ped["order_id"],
                 "nob_factura": ped.get("nob_doc_number", "PENDIENTE"),
+                "tienda": ped.get("nombre_tienda") or ped["customer_name"],
+                "documento": ped.get("cliente_documento", ""),
                 "cliente": ped["customer_name"],
                 "telefono": ped["customer_phone"],
                 "direccion": ped["customer_address"],

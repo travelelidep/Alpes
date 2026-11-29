@@ -11,7 +11,7 @@ from pathlib import Path
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, RedirectResponse, Response
 from pydantic import BaseModel
-from typing import Optional
+from typing import Any, Dict, Optional
 from starlette.concurrency import run_in_threadpool
 from typing import List
 from alpez_app_system_v4_agents_orchestrator import (
@@ -79,7 +79,16 @@ ZONAS_CONSUMIDOR = {
 INVENTARIO_ESQUEMA = {sku: dict(v) for sku, v in SistemaNobAdapter().inventario_nob.items()}
 _LIMITE_PEDIDOS = {}  # ip -> marcas de tiempo de los pedidos recientes
 MAX_PEDIDOS_POR_IP = 8
+MAX_REGISTROS_POR_IP = 12
 VENTANA_LIMITE_SEG = 600
+
+# Tiendas registradas por el propio cliente: documento (RIF o cédula), nombre de la
+# tienda, teléfono y dirección. El despacho necesita el nombre y la dirección para
+# saber a dónde llevar la mercancía, así que el pedido sale de este registro.
+CLIENTES_TIENDA: Dict[str, Dict[str, Any]] = {}
+_LIMITE_REGISTROS: Dict[str, List[float]] = {}
+_DOC_RIF = re.compile(r"^[JVEGPC]-\d{8}-\d$")
+_DOC_CEDULA = re.compile(r"^[VE]-\d{6,9}$")
 
 _DSN = dsn_from_env(os.environ)
 STORE = StateStore(_DSN) if _DSN else None
@@ -97,6 +106,7 @@ def _capture_state():
         "inventario_nob": nob.inventario_nob,
         "posiciones": POSICIONES,
         "apps_secreto": APPS_SECRETO,
+        "clientes_tienda": CLIENTES_TIENDA,
     }
 
 
@@ -106,6 +116,8 @@ def _restore_state(snapshot):
         APPS_SECRETO = snapshot["apps_secreto"]
     POSICIONES.clear()
     POSICIONES.update(snapshot.get("posiciones") or {})
+    CLIENTES_TIENDA.clear()
+    CLIENTES_TIENDA.update(snapshot.get("clientes_tienda") or {})
     sec.chain[:] = snapshot.get("ledger_chain", sec.chain)
     sec.alertas_seguridad[:] = snapshot.get("ledger_alerts", sec.alertas_seguridad)
     caja_agent.cajas = snapshot.get("cajas", caja_agent.cajas)
@@ -208,6 +220,30 @@ def get_app_config():
         "min_delivery_order_usd": MIN_DELIVERY_ORDER_USD,
     }
 
+def _normalizar_documento(tipo_documento: str, documento: str) -> Dict[str, str]:
+    """RIF para empresas, cédula para personas: devuelve el documento canónico."""
+    tipo = (tipo_documento or "").strip().upper()
+    if tipo in ("RIF", "JURIDICO", "JURÍDICO", "EMPRESA"):
+        tipo = "RIF"
+    elif tipo in ("CEDULA", "CÉDULA", "CI", "PERSONA"):
+        tipo = "CEDULA"
+    else:
+        raise HTTPException(
+            status_code=422,
+            detail="Elige el tipo de documento: RIF de la empresa o cédula de la persona.",
+        )
+    limpio = re.sub(r"[\s.]", "", (documento or "").upper())
+    if tipo == "RIF":
+        if not _DOC_RIF.match(limpio):
+            raise HTTPException(status_code=422, detail="El RIF debe tener la forma J-12345678-9.")
+    else:
+        if re.fullmatch(r"\d{6,9}", limpio):
+            limpio = f"V-{limpio}"
+        if not _DOC_CEDULA.match(limpio):
+            raise HTTPException(status_code=422, detail="La cédula debe tener la forma V-12345678 o E-12345678.")
+    return {"tipo_documento": tipo, "documento": limpio}
+
+
 class TiendaGeoIn(BaseModel):
     lat: float
     lon: float
@@ -217,11 +253,23 @@ class TiendaItemIn(BaseModel):
     sku: str
     qty: int
 
-class TiendaOrderIn(BaseModel):
-    customer_name: str
-    customer_phone: str
-    customer_address: str
+class ClienteTiendaIn(BaseModel):
+    tipo_documento: str
+    documento: str
+    nombre_tienda: str
+    telefono: str
+    direccion: str
     zone: str
+    contacto: str = ""
+
+
+class TiendaOrderIn(BaseModel):
+    # El nombre, teléfono y dirección salen del registro de la tienda; estos campos
+    # quedan por compatibilidad y solo aportan el nombre del encargado que recibe.
+    customer_name: str = ""
+    customer_phone: str = ""
+    customer_address: str = ""
+    zone: str = ""
     payment_method: str
     bank_code: str = ""
     pay_ref: str = ""
@@ -229,6 +277,7 @@ class TiendaOrderIn(BaseModel):
     idempotency_key: str = ""
     referral_code: str = ""
     geo: Optional[TiendaGeoIn] = None
+    cliente_id: str = ""
     items: List[TiendaItemIn]
 
 class CargaProductoPatch(BaseModel):
@@ -530,6 +579,79 @@ def referral_summary(request: Request):
     return {"base_url": base_url, "referidos": referidos_agent.resumen(base_url, pedidos)}
 
 
+@app.post("/api/v1/alpez/tienda/clientes")
+def registrar_tienda(payload: ClienteTiendaIn, request: Request):
+    """Registro de la tienda que compra: RIF o cédula, nombre, teléfono y dirección."""
+    ip = request.client.host if request.client else "desconocida"
+    ahora = time.time()
+    recientes = [t for t in _LIMITE_REGISTROS.get(ip, []) if ahora - t < VENTANA_LIMITE_SEG]
+    if len(recientes) >= MAX_REGISTROS_POR_IP:
+        raise HTTPException(status_code=429, detail="Demasiados registros desde este dispositivo. Intenta más tarde.")
+
+    doc = _normalizar_documento(payload.tipo_documento, payload.documento)
+    nombre_tienda = " ".join(payload.nombre_tienda.split())
+    if len(nombre_tienda) < 3:
+        raise HTTPException(status_code=422, detail="Escribe el nombre de la tienda.")
+    telefono = "".join(c for c in payload.telefono if c.isdigit())
+    if len(telefono) < 10:
+        raise HTTPException(status_code=422, detail="Escribe un teléfono válido con código de área.")
+    direccion = " ".join(payload.direccion.split())
+    if len(direccion) < 8:
+        raise HTTPException(status_code=422, detail="Escribe la dirección donde llevamos la mercancía.")
+    zona = ZONAS_CONSUMIDOR.get(payload.zone)
+    if zona is None:
+        raise HTTPException(status_code=422, detail="Zona de entrega no cubierta.")
+
+    existente = next(
+        (c for c in CLIENTES_TIENDA.values() if c["documento"] == doc["documento"]), None)
+    if existente is not None and existente["telefono"] != telefono:
+        raise HTTPException(
+            status_code=409,
+            detail="Ese documento ya está registrado con otro teléfono. Escríbenos para corregirlo.",
+        )
+
+    campos = {
+        "tipo_documento": doc["tipo_documento"],
+        "documento": doc["documento"],
+        "nombre_tienda": nombre_tienda,
+        "telefono": telefono,
+        "direccion": direccion,
+        "zone": payload.zone,
+        "route_id": zona["route_id"],
+        "zona": zona["label"],
+        "contacto": " ".join(payload.contacto.split()),
+    }
+    if existente is None:
+        registro = {
+            "cliente_id": f"TIENDA-{uuid.uuid4().hex[:6].upper()}",
+            **campos,
+            "pedidos": 0,
+            "creado_en": datetime.utcnow().isoformat(),
+        }
+    else:
+        registro = existente
+        registro.update(campos)
+    registro["actualizado_en"] = datetime.utcnow().isoformat()
+    CLIENTES_TIENDA[registro["cliente_id"]] = registro
+    _LIMITE_REGISTROS[ip] = recientes + [ahora]
+
+    return {
+        "status": "TIENDA_REGISTRADA",
+        "actualizado": existente is not None,
+        "cliente": registro,
+        "mensaje": f"Listo, {registro['nombre_tienda']}. Tus pedidos llegarán a {registro['direccion']}.",
+    }
+
+
+@app.get("/api/v1/alpez/tienda/clientes/{cliente_id}")
+def consultar_tienda(cliente_id: str, phone: str = ""):
+    """Consulta los datos de la tienda: exige el teléfono registrado, como el rastreo."""
+    cliente = CLIENTES_TIENDA.get(cliente_id.strip().upper())
+    if cliente is None or "".join(c for c in phone if c.isdigit()) != cliente["telefono"]:
+        raise HTTPException(status_code=404, detail="No encontramos esa tienda con ese teléfono.")
+    return {"cliente": cliente}
+
+
 @app.post("/api/v1/alpez/tienda/orders")
 def consumer_create_order(payload: TiendaOrderIn, request: Request):
     repetido = _pedido_idempotente(payload.idempotency_key.strip())
@@ -551,20 +673,23 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
         raise HTTPException(status_code=429, detail="Demasiados pedidos desde este dispositivo. Intenta más tarde.")
     _LIMITE_PEDIDOS[ip] = recientes
 
-    nombre = payload.customer_name.strip()
-    telefono = "".join(c for c in payload.customer_phone if c.isdigit())
-    direccion = payload.customer_address.strip()
+    cliente = CLIENTES_TIENDA.get(payload.cliente_id.strip().upper())
+    if cliente is None:
+        raise HTTPException(
+            status_code=422,
+            detail="Registra primero tu tienda: RIF o cédula, nombre, teléfono y dirección.",
+        )
+    telefono_payload = "".join(c for c in payload.customer_phone if c.isdigit())
+    if telefono_payload and telefono_payload != cliente["telefono"]:
+        raise HTTPException(status_code=403, detail="El teléfono no coincide con la tienda registrada.")
 
-    if len(nombre) < 3:
-        raise HTTPException(status_code=422, detail="Escribe tu nombre completo.")
-    if len(telefono) < 10:
-        raise HTTPException(status_code=422, detail="Escribe un teléfono válido con código de área.")
-    if len(direccion) < 8:
-        raise HTTPException(status_code=422, detail="Escribe la dirección de entrega.")
+    nombre = payload.customer_name.strip() or cliente.get("contacto") or cliente["nombre_tienda"]
+    telefono = cliente["telefono"]
+    direccion = cliente["direccion"]
     referido = referidos_agent.resolver(payload.referral_code)
-    zona = ZONAS_CONSUMIDOR.get(payload.zone)
+    zona = ZONAS_CONSUMIDOR.get(cliente["zone"])
     if zona is None:
-        raise HTTPException(status_code=422, detail="Zona de entrega no cubierta.")
+        raise HTTPException(status_code=422, detail="La tienda registrada no tiene una zona cubierta.")
     if payload.payment_method not in METODOS_PAGO_VZLA:
         raise HTTPException(status_code=422, detail="Método de pago no soportado.")
 
@@ -592,6 +717,10 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
         "customer_name": nombre,
         "customer_phone": telefono,
         "customer_address": direccion,
+        "cliente_id": cliente["cliente_id"],
+        "nombre_tienda": cliente["nombre_tienda"],
+        "tipo_documento": cliente["tipo_documento"],
+        "cliente_documento": cliente["documento"],
         "payment_method": payload.payment_method,
         "bank_code": payload.bank_code,
         "pay_ref": ref,
@@ -616,6 +745,7 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
     pedido["nob_doc_number"] = sync_res["nob_doc_number"]
     tienda_agent.reservar_stock(nob, preciado["items"])
     APPROVED_DISPATCH_QUEUE.append(pedido)
+    cliente["pedidos"] = cliente.get("pedidos", 0) + 1
     _LIMITE_PEDIDOS[ip] = recientes + [ahora]
 
     return {
@@ -626,7 +756,8 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
         "total_ves": pedido["total_ves"],
         "estado": "RECIBIDO_EN_ALMACEN",
         "zona": zona["label"],
-        "mensaje": "Verificamos tu pago y despachamos el pedido hoy.",
+        "tienda": cliente["nombre_tienda"],
+        "mensaje": f"Verificamos tu pago y despachamos a {cliente['nombre_tienda']} hoy.",
     }
 
 
@@ -650,6 +781,7 @@ def consumer_track_order(order_id: str, phone: str = ""):
         "order_id": pedido["order_id"],
         "estado": estado,
         "pasos": pasos,
+        "tienda": pedido.get("nombre_tienda") or pedido.get("customer_name") or pedido.get("cliente"),
         "cliente": pedido.get("customer_name") or pedido.get("cliente"),
         "direccion": pedido.get("customer_address") or pedido.get("direccion"),
         "total_usd": pedido.get("subtotal_usd", pedido.get("monto_usd")),
@@ -959,6 +1091,13 @@ def carga_crear(payload: CargaProductoNuevo, request: Request):
 
 
 # --- Alpez Despacho: manifiestos por ruta ----------------------------------
+
+@app.get("/api/v1/alpez/apps/despacho/clientes")
+def despacho_tiendas(request: Request):
+    """Las tiendas registradas: a dónde hay que llevar la mercancía."""
+    _exigir_app(request, "despacho")
+    return {"clientes": sorted(CLIENTES_TIENDA.values(), key=lambda c: c["nombre_tienda"].lower())}
+
 
 @app.get("/api/v1/alpez/apps/despacho/cola")
 def despacho_cola(request: Request):
