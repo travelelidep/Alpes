@@ -1201,8 +1201,11 @@
       ? `<a class="btn" style="display:inline-block;width:auto;padding:9px 14px;text-decoration:none;"
             href="${escapar(data.descarga_agente)}" target="_blank" rel="noopener">
             Descargar AlpezCaja para la PC del mostrador</a>
+         <a class="btn" style="display:inline-block;width:auto;padding:9px 14px;text-decoration:none;margin-left:8px;background:#374151;"
+            href="${escapar(data.descarga_paquete || "/api/v1/alpez/cajas/agente/paquete.zip")}">
+            Descargar el paquete (ZIP) desde esta app</a>
          <span style="font-size:0.75rem;color:var(--muted);margin-left:8px;">
-           Instalador portable de Windows · también corre con Python 3.10+</span>`
+           El ZIP trae el programa, el instructivo y la configuración de ejemplo.</span>`
       : "";
   }
 

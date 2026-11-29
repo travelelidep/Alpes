@@ -17,6 +17,11 @@ Desde la sección **Releases** del repositorio:
 - `AlpezCaja-portable.zip` — el mismo programa con su configuración de ejemplo,
   el registro de marcas fiscales, el puente de ejemplo y este instructivo.
 
+Si todavía no hay release publicado, el propio panel sirve el paquete: botón
+**Descargar el paquete (ZIP) desde esta app** (también en
+`/api/v1/alpez/cajas/agente/paquete.zip`). El ZIP trae el programa, el instructivo,
+la configuración de ejemplo y el registro de marcas.
+
 También corre sin compilar, con Python 3.10 o superior:
 
 ```bash

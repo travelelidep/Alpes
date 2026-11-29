@@ -219,7 +219,9 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   entregan una sola vez en el alta. Sin token no hay latido, ventas ni precios.
 - Endpoints: `POST /api/v1/alpez/cajas` (alta, `X-Alpez-Clave`), `POST /api/v1/alpez/cajas/{id}/token`
   (rotación), `DELETE` (baja), `GET /api/v1/alpez/cajas` (panel), `POST .../latido`,
-  `POST .../ventas`, `POST .../eventos`, `GET .../precios`, `GET /api/v1/alpez/cajas/auditoria`.
+  `POST .../ventas`, `POST .../eventos`, `GET .../precios`, `GET /api/v1/alpez/cajas/auditoria`,
+  `GET /api/v1/alpez/cajas/agente/paquete.zip` (arma el ZIP del agente con `zipfile`, sin depender
+  de GitHub; el panel lo enlaza junto al `.exe` de Releases).
 - El alta también crea la caja en `caja_agent.cajas`, así sus ventas caen en el mismo arqueo
   y en el mismo ledger que el resto (`VENTA_CAJA` por venta, con factura y descuadre).
 - Ventas idempotentes por `venta_id`: reenviar el lote no duplica. El servidor recalcula el

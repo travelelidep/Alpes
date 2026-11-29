@@ -190,6 +190,16 @@ def main() -> int:
         paquete["firma"] = hmac.new(secreto.encode(), cuerpo.encode(), hashlib.sha256).hexdigest()
         validar("la lista firmada por gerencia se acepta", firmador.verificar_firma(paquete) is True)
 
+        print("\n[Descarga del agente]")
+        with urllib.request.urlopen(f"{base}/api/v1/alpez/cajas/agente/paquete.zip", timeout=30) as respuesta:
+            crudo = respuesta.read()
+        import io
+        import zipfile
+        nombres = zipfile.ZipFile(io.BytesIO(crudo)).namelist()
+        validar("la app entrega el paquete del agente en ZIP",
+                "AlpezCaja/alpez_caja_agente.py" in nombres and "AlpezCaja/LEEME.md" in nombres,
+                str(nombres)[:160])
+
         print("\n[Bitácora]")
         estado, seguridad = pedir(base, "/api/v1/alpez/seguridad")
         validar("la bitácora sigue intacta después de las ventas",

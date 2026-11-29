@@ -1,6 +1,7 @@
 import asyncio
 import hashlib
 import hmac
+import io
 import json
 import os
 import re
@@ -8,6 +9,7 @@ import secrets
 import time
 import unicodedata
 import uuid
+import zipfile
 from datetime import datetime
 from pathlib import Path
 
@@ -1260,6 +1262,7 @@ def listar_cajas():
             "ALPEZ_CAJA_DESCARGA",
             "https://github.com/travelelidep/Alpez/releases/latest/download/AlpezCaja.exe",
         ),
+        "descarga_paquete": "/api/v1/alpez/cajas/agente/paquete.zip",
     }
 
 
@@ -1493,6 +1496,32 @@ def precios_de_caja(request: Request):
     """Lista de precios firmada. La caja la cachea para seguir vendiendo sin internet."""
     _exigir_caja(request)
     return _firmar_precios(_precios_para_caja(), _exigir_caja(request))
+
+
+AGENTE_CAJA_DIR = Path(__file__).resolve().parent / "caja_agent"
+
+
+@app.get("/api/v1/alpez/cajas/agente/paquete.zip")
+def descargar_agente_caja():
+    """Paquete listo para la PC del mostrador, servido por la propia app."""
+    if not AGENTE_CAJA_DIR.exists():
+        raise HTTPException(404, "El agente no está disponible en este servidor.")
+    piezas = [
+        "alpez_caja_agente.py", "alpez_caja_fuentes.py", "alpez_marcas_fiscales.json",
+        "alpez_caja_config.ejemplo.json", "puente_ejemplo.py", "LEEME.md",
+        "arrancar_caja.bat", "arrancar_caja.sh", "construir_exe.bat",
+    ]
+    memoria = io.BytesIO()
+    with zipfile.ZipFile(memoria, "w", zipfile.ZIP_DEFLATED) as paquete:
+        for nombre in piezas:
+            ruta = AGENTE_CAJA_DIR / nombre
+            if ruta.exists():
+                paquete.write(ruta, arcname=f"AlpezCaja/{nombre}")
+    return Response(
+        content=memoria.getvalue(),
+        media_type="application/zip",
+        headers={"Content-Disposition": 'attachment; filename="AlpezCaja-portable.zip"'},
+    )
 
 
 @app.get("/api/v1/alpez/cajas/auditoria")
