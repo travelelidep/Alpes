@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 240" role="img" aria-label="Alpez · Los Alpes">
+  <defs>
+    <linearGradient id="cielo" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2b1f3d"/>
+      <stop offset="1" stop-color="#0d0b12"/>
+    </linearGradient>
+    <linearGradient id="pico" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F79A5C"/>
+      <stop offset="1" stop-color="#E4572E"/>
+    </linearGradient>
+  </defs>
+  <rect width="240" height="240" rx="54" fill="url(#cielo)"/>
+  <path d="M4 198 L70 96 L136 198 Z" fill="#6b4f86" opacity=".55"/>
+  <path d="M112 198 L174 104 L236 198 Z" fill="#57416e" opacity=".55"/>
+  <path d="M40 198 L120 60 L200 198 Z" fill="url(#pico)"/>
+  <path d="M120 60 L143 100 L136 95 L129 108 L120 94 L112 109 L104 96 L97 100 Z" fill="#FFF7F0"/>
+</svg>

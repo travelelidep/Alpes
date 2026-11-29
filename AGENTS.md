@@ -129,10 +129,27 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   `"foto N KB"` / `"sin foto"`. Si se necesita el binario, está en el inventario, no en la cadena.
 - Los tres catálogos devuelven `imagen`: `generar_catalogo_alpez` (mayor, `GET /api/v1/alpez/catalog`),
   `generar_catalogo` (consumidor, `GET /api/v1/alpez/tienda/catalog`) y `_fila_carga` (app de carga).
-- Sin foto, la tienda muestra la ficha de color con la sigla del SKU (`FICHAS` en
-  `alpez_tienda_consumidor.html`): el respaldo ya existía y no hay que tocar el CSS para agregar SKUs.
+- Sin foto cargada, el producto cae en la ilustración por defecto del esquema (`INVENTARIO_ESQUEMA[sku]["imagen"]`,
+  p. ej. `/fotos/harina-pan.svg`) y, si tampoco existe, en la ficha de color con la sigla del SKU
+  (`FICHAS` en `alpez_tienda_consumidor.html`). La normalización del snapshot rellena el vacío con el
+  valor del esquema, así que los catálogos viejos ganan foto sin migración.
+- Las ilustraciones de `fotos/*.svg` son vectoriales y propias (600×420, pack-shot centrado): no se
+  bajaron imágenes de terceros, así que no hay licencia ni marca de agua que reclamar. Se sirven en
+  `GET /fotos/{archivo}` con nombre validado por regex (`[a-z0-9-]+\.svg`), lo que descarta rutas
+  relativas. Para foto real de bulto, se sube desde `/carga` y reemplaza la ilustración.
 - Todo `imagen` se imprime escapado (`escapar()`) en la carga, la tienda y el panel; el backend
   filtra igual, pero un link https viene de afuera.
+
+## Emblema de la marca
+
+- El emblema es una montaña (los Alpes) dibujada en SVG: `emblema.svg` (versión con fondo redondeado)
+  servida en `GET /emblema.svg`, y los iconos `icon-192.png` / `icon-512.png` generados del mismo
+  dibujo escalado al 84 % para quedar dentro del área segura de los iconos `maskable` de Android.
+- En el panel y en las cuatro apps el emblema va inline en el `<header>`: no es una petición extra y
+  se ve igual sin conexión. En las apps móviles el `div.logo` blanco lleva sólo el pico en el color
+  de la marca; en el panel es el emblema completo en una placa oscura.
+- Al tocar el dibujo hay que regenerar los PNG (`chromium --headless --screenshot` del SVG cuadrado) o
+  el icono instalado en el teléfono se queda con la versión anterior.
 
 ## Cuentas bancarias y tasa (datos reales por configuración)
 

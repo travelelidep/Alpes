@@ -120,10 +120,15 @@ class SistemaNobAdapter:
     def __init__(self):
         self.tasa_bcv_operativa = float(os.environ.get("ALPEZ_TASA_BCV") or 46.50)
         self.inventario_nob = {
-            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True},
-            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0, "publicado": True},
-            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0, "unidades_bulto": 24, "unidades_vendidas": 0, "publicado": True},
-            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True},
+            "HAR-PAN-1KG": {"nob_code": "NOB-001", "nombre": "Harina de Maíz Precocida PAN 1kg (Bulto 20u)", "pasillo": "P1-A", "costo": 16.50, "stock": 42, "reorder": 60, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/harina-pan.svg"},
+            "ACE-VEG-1L":  {"nob_code": "NOB-002", "nombre": "Aceite Vegetal Comestible 1L (Caja 12u)", "pasillo": "P2-B", "costo": 21.00, "stock": 18, "reorder": 35, "peso_kg": 11.5, "unidades_bulto": 12, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/aceite-vegetal.svg"},
+            "ARR-BLA-1KG": {"nob_code": "NOB-003", "nombre": "Arroz Blanco Tipo I 1kg (Bulto 24u)", "pasillo": "P1-C", "costo": 19.20, "stock": 110, "reorder": 50, "peso_kg": 24.0, "unidades_bulto": 24, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/arroz-blanco.svg"},
+            "AZU-REF-1KG": {"nob_code": "NOB-004", "nombre": "Azúcar Refinada 1kg (Bulto 20u)", "pasillo": "P3-A", "costo": 18.00, "stock": 25, "reorder": 45, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/azucar-refinada.svg"},
+            "MAL-POL-2L":  {"nob_code": "NOB-005", "nombre": "Malta Maltín Polar 2L (Caja 6u)", "pasillo": "P2-A", "costo": 12.60, "stock": 34, "reorder": 40, "peso_kg": 13.2, "unidades_bulto": 6, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/maltin-polar.svg"},
+            "CER-POL-269": {"nob_code": "NOB-006", "nombre": "Cerveza Polar Pilsen 269ml (Caja 24u)", "pasillo": "P2-A", "costo": 16.80, "stock": 48, "reorder": 60, "peso_kg": 8.0, "unidades_bulto": 24, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/cerveza-polar.svg"},
+            "REF-COL-2L":  {"nob_code": "NOB-007", "nombre": "Refresco Cola 2L (Caja 6u)", "pasillo": "P3-B", "costo": 9.60, "stock": 60, "reorder": 50, "peso_kg": 12.6, "unidades_bulto": 6, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/refresco-cola.svg"},
+            "PAS-LAR-1KG": {"nob_code": "NOB-008", "nombre": "Pasta Larga 1kg (Bulto 20u)", "pasillo": "P1-D", "costo": 14.40, "stock": 76, "reorder": 50, "peso_kg": 20.0, "unidades_bulto": 20, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/pasta-larga.svg"},
+            "MAY-445G":    {"nob_code": "NOB-009", "nombre": "Mayonesa 445g (Caja 12u)", "pasillo": "P3-C", "costo": 17.40, "stock": 30, "reorder": 36, "peso_kg": 6.0, "unidades_bulto": 12, "unidades_vendidas": 0, "publicado": True, "imagen": "/fotos/mayonesa.svg"},
         }
         self.documentos_creados = []
 

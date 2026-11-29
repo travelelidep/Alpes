@@ -4,6 +4,8 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="robots" content="noindex, nofollow" />
+  <link rel="icon" href="/emblema.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="/icon-192.png" />
   <meta name="theme-color" content="#0b1120" />
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -37,6 +39,10 @@
       box-shadow: 0 4px 14px rgba(0,0,0,0.45);
     }
     header h1 { font-size: 1.2rem; font-weight: 800; }
+    .marca-panel { display: flex; align-items: center; gap: 12px; }
+    .emblema { width: 46px; height: 46px; flex: 0 0 auto; border-radius: 13px; overflow: hidden;
+      box-shadow: 0 6px 16px rgba(0,0,0,0.35); }
+    .emblema svg { width: 100%; height: 100%; display: block; }
     .badge-sec { background: rgba(16,185,129,0.2); border: 1px solid #10b981; color: #6ee7b7; padding: 5px 10px; border-radius: 8px; font-size: 0.75rem; font-weight: 700; }
     .tabs {
       display: flex;
@@ -181,9 +187,21 @@
 <body>
 
 <header>
-  <div>
-    <h1>ALPEZ DISTRIBUIDORA</h1>
-    <small style="opacity:0.9;">Control del mayor · Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas & Despacho</small>
+  <div class="marca-panel">
+      <div class="emblema" aria-hidden="true">
+        <svg viewBox="0 0 64 64">
+          <rect width="64" height="64" rx="14" fill="#1a1526"/>
+          <path d="M1 53 L18 26 L35 53 Z" fill="#6b4f86"/>
+          <path d="M29 53 L45 29 L62 53 Z" fill="#57416e"/>
+          <path d="M11 53 L32 16 L53 53 Z" fill="#E4572E"/>
+          <path d="M32 16 L38.4 26.7 L36 25.4 L32.8 29 L29.6 25 L27 26.9 Z" fill="#FFF7F0"/>
+        </svg>
+      </div>
+      <div>
+        <h1>ALPEZ DISTRIBUIDORA</h1>
+        <small style="opacity:0.9;">Control del mayor · Sistema NOB · Cajas Multi-Tienda · Pagos Venezuela · Rutas &amp; Despacho</small>
+      </div>
+    </div>
   </div>
   <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;justify-content:flex-end;">
     <a class="btn" href="/presentacion" target="_blank" rel="noopener" style="text-decoration:none;padding:8px 14px;font-size:0.8rem;background:#1f2937;">Presentación gerencia ↗</a>

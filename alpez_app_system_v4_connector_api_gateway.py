@@ -69,6 +69,8 @@ TIENDA_PATH = Path(__file__).with_name("alpez_tienda_consumidor.html")
 PRESENTACION_PATH = Path(__file__).with_name("alpez_presentacion.html")
 PRESENTACION_PDF = Path(__file__).with_name("alpez_presentacion.pdf")
 MANIFEST_TIENDA_PATH = Path(__file__).with_name("manifest-tienda.json")
+EMBLEMA_PATH = Path(__file__).with_name("emblema.svg")
+FOTOS_DIR = Path(__file__).with_name("fotos")
 PAGINAS_APP = {
     "carga": Path(__file__).with_name("alpez_app_carga.html"),
     "despacho": Path(__file__).with_name("alpez_app_despacho.html"),
@@ -172,7 +174,8 @@ def _restore_state(snapshot):
     normalizado = {}
     for sku, valores in guardado.items():
         normalizado[sku] = {**INVENTARIO_ESQUEMA.get(sku, {}), **valores}
-        normalizado[sku].setdefault("imagen", "")
+        if not normalizado[sku].get("imagen"):
+            normalizado[sku]["imagen"] = INVENTARIO_ESQUEMA.get(sku, {}).get("imagen", "")
     for sku, valores in INVENTARIO_ESQUEMA.items():
         normalizado.setdefault(sku, dict(valores))
     nob.inventario_nob = normalizado
@@ -2406,6 +2409,21 @@ def serve_manifest_tienda():
 @app.get("/sw.js", include_in_schema=False)
 def serve_service_worker():
     return FileResponse(SW_PATH, media_type="application/javascript", headers={"Cache-Control": "no-cache"})
+
+@app.get("/fotos/{archivo}", include_in_schema=False)
+def serve_foto_producto(archivo: str):
+    if not re.fullmatch(r"[a-z0-9\-]+\.svg", archivo):
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    ruta = FOTOS_DIR / archivo
+    if not ruta.is_file():
+        raise HTTPException(status_code=404, detail="Foto no encontrada")
+    return FileResponse(ruta, media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=604800"})
+
+@app.get("/emblema.svg", include_in_schema=False)
+def serve_emblema():
+    return FileResponse(EMBLEMA_PATH, media_type="image/svg+xml",
+                        headers={"Cache-Control": "public, max-age=604800"})
 
 @app.get("/{icon_name}", include_in_schema=False)
 def serve_icon(icon_name: str):
