@@ -13,3 +13,4 @@ caja_agent/dist/
 caja_agent/paquete/
 *.spec
 caja_agent/ventas_caja.csv
+.render_secretos.txt
