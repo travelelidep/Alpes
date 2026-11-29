@@ -265,16 +265,24 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
 
 ## Presentación de gerencia (`alpez_presentacion.html`)
 
-- Deck de 17 diapositivas en un solo archivo, sin dependencias: tipografía de Google Fonts
+- Deck de 27 diapositivas en un solo archivo, sin dependencias: tipografía de Google Fonts
   (Fraunces + IBM Plex), capturas del sistema embebidas como `data:image/jpeg;base64` y
   navegación por teclado (← →, espacio, Home/End, `F` pantalla completa, `P` imprimir),
   gestos táctiles y enlaces profundos (`/presentacion#7`).
+- Orden: portada, diagnóstico, qué es, pantallas, el día en 8 pasos, mapa de las once
+  aplicaciones y una ficha por aplicación (6–17: Tienda Alpez, Cajas y arqueo, Cuentas,
+  Posteo y rutas, Despacho, Apps del equipo, Alpez Carga, Alpez Despacho y Camión,
+  Alpez Market, AlpezCaja, Auditoría), y después pagos, precios, agentes de IA, ahorro,
+  proyección, ventajas por rol, gobernanza, arranque y cierre.
+- Las fichas de aplicación usan la plantilla `.app` (texto + captura) con lista numerada
+  `.app__pasos`. Esa lista va con `padding-left` y `::before` absoluto a propósito: un
+  `display:grid` en el `li` rompe el texto en Chrome porque intercala `<b>` con texto.
 - Se sirve en `/presentacion` (`FileResponse`) y el PDF en `/presentacion.pdf`. El panel de
   gerencia enlaza a la presentación desde la cabecera.
 - Regenerar el PDF tras cambiar el deck (el PDF son capturas página por página, no una
   impresión CSS; así se conserva el diseño oscuro exacto):
   ```bash
-  for i in $(seq 1 17); do
+  for i in $(seq 1 27); do
     chromium --headless --no-sandbox --disable-gpu --hide-scrollbars \
       --virtual-time-budget=4000 --window-size=1920,1080 \
       --screenshot=/tmp/pdfpaginas/p$(printf %02d $i).png \
