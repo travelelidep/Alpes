@@ -504,7 +504,10 @@ def main():
         print("Pantalla Android de carrito y pago")
         estado, pagina = pedir(base, "/android/carrito")
         texto = pagina.decode("utf-8", "replace") if isinstance(pagina, bytes) else str(pagina)
-        validar("la pantalla Android responde", estado == 200 and "Carrito y pago" in texto, str(estado))
+        validar("la pantalla Android responde",
+                estado == 200 and "Resumen de pedido" in texto, str(estado))
+        validar("la pantalla Android usa el API real",
+                "/api/v1/alpez/tienda/catalog" in texto and "/api/v1/alpez/tienda/orders" in texto)
 
         print("Rastreo del pedido")
         estado, rastreo = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04147654321")
