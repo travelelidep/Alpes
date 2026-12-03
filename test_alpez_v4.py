@@ -471,6 +471,41 @@ def main():
                                   {**pedido, "customer_phone": "0424-0000000", "idempotency_key": "clave-e2e-6"})
         validar("un teléfono que no es de la tienda se rechaza", estado == 403)
 
+        print("Pago contra entrega")
+        estado, tienda_efectivo = pedir(base, "/api/v1/alpez/tienda/clientes", "POST", {
+            "tipo_documento": "CEDULA", "documento": "V-30112233",
+            "nombre_tienda": "Bodega Contra Entrega", "telefono": "0424-8889900",
+            "direccion": "Calle 46 con Av. 8, San Francisco", "zone": "MARACAIBO_SUR",
+            "contacto": "Yorman",
+        })
+        validar("tienda de prueba para efectivo", estado == 200, str(tienda_efectivo)[:160])
+        cliente_efectivo = tienda_efectivo["cliente"]["cliente_id"]
+        estado, efectivo = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {
+            "cliente_id": cliente_efectivo, "payment_method": "EFECTIVO_DIVISAS_USD",
+            "bank_code": "", "pay_ref": "", "idempotency_key": "clave-efectivo-1",
+            "items": [{"sku": "HAR-PAN-1KG", "qty": 12}],
+        })
+        validar("efectivo en dólares no exige referencia",
+                estado == 200 and efectivo["status"] == "PEDIDO_RECIBIDO", str(efectivo)[:160])
+        estado, efectivo_ves = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {
+            "cliente_id": cliente_efectivo, "payment_method": "EFECTIVO_BOLIVARES_VES",
+            "bank_code": "", "pay_ref": "", "idempotency_key": "clave-efectivo-2",
+            "items": [{"sku": "HAR-PAN-1KG", "qty": 12}],
+        })
+        validar("efectivo en bolívares no exige referencia", estado == 200, str(efectivo_ves)[:160])
+        estado, respuesta = pedir(base, "/api/v1/alpez/tienda/orders", "POST", {
+            "cliente_id": cliente_efectivo, "payment_method": "PAGO_MOVIL_INTERBANCARIO",
+            "bank_code": "0102", "pay_ref": "", "idempotency_key": "clave-sin-ref",
+            "items": [{"sku": "HAR-PAN-1KG", "qty": 12}],
+        })
+        validar("pago móvil sin referencia se rechaza",
+                estado == 422 and "referencia" in respuesta["detail"].lower())
+
+        print("Pantalla Android de carrito y pago")
+        estado, pagina = pedir(base, "/android/carrito")
+        texto = pagina.decode("utf-8", "replace") if isinstance(pagina, bytes) else str(pagina)
+        validar("la pantalla Android responde", estado == 200 and "Carrito y pago" in texto, str(estado))
+
         print("Rastreo del pedido")
         estado, rastreo = pedir(base, f"/api/v1/alpez/tienda/orders/{orden}?phone=04147654321")
         validar("rastreo con teléfono correcto", estado == 200 and rastreo["estado"] == "RECIBIDO_EN_ALMACEN")

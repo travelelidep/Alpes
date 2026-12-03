@@ -86,10 +86,26 @@ Access is serialized with `pg_advisory_xact_lock` (Postgres) or `BEGIN IMMEDIATE
   como ENTREGADO y el cliente lo ve en `/tienda` (pestaña "Mi pedido").
 - `manifest-tienda.json` es el manifiesto PWA de la tienda (`start_url: /tienda`); `manifest.json`
   sigue siendo el del back office.
-- Prueba de extremo a extremo: `python test_alpez_v4.py` (arranca uvicorn en un puerto libre con
-  base temporal; no necesita dependencias extra).
 - El inventario guardado se normaliza contra `INVENTARIO_ESQUEMA` al cargar el estado, así una base
   vieja sin `unidades_bulto` no rompe el catálogo.
+
+## Pantalla Android de carrito y pago (`/android/carrito`)
+
+- `carrito_y_pago_android.html` es la vista de teléfono del mismo carrito: se sirve en
+  `/android/carrito` y comparte con `/tienda` las claves de `localStorage` —`alpez_carrito`
+  (`{sku: qty}`), `alpez_tienda` (la tienda registrada) y `alpez_clave_pedido` (idempotencia que
+  sobrevive a la recarga)—. Lo que se arma en la tienda se paga aquí sin volver a cargarlo.
+- No inventa datos: catálogo, tasa, mínimo, zonas, bancos y métodos salen de
+  `/api/v1/alpez/tienda/catalog`; la cuenta destino de
+  `/api/v1/alpez/payments/recommend-account`. Si no hay cuentas cargadas, la pantalla dice
+  "cuenta por confirmar" en vez de mostrar un número falso.
+- El pedido va a `POST /api/v1/alpez/tienda/orders` con `cliente_id` de la tienda registrada,
+  `idempotency_key` y `pay_ref`; los errores del backend (mínimo, stock, referencia repetida 409,
+  sin tienda 422, ráfaga 429) se muestran tal cual.
+- Después de confirmar, la misma pantalla rastrea con
+  `GET /api/v1/alpez/tienda/orders/{id}?phone=` y muestra los pasos y el camión asignado.
+- Prueba de extremo a extremo: `python test_alpez_v4.py` (arranca uvicorn en un puerto libre con
+  base temporal; no necesita dependencias extra).
 
 ## Registro de tiendas (quién compra y a dónde se entrega)
 

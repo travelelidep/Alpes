@@ -76,6 +76,7 @@ PAGINAS_APP = {
     "despacho": Path(__file__).with_name("alpez_app_despacho.html"),
     "ruta": Path(__file__).with_name("alpez_app_ruta.html"),
 }
+CARRITO_ANDROID_PATH = Path(__file__).with_name("carrito_y_pago_android.html")
 ICONS = {
     "icon-192.png": Path(__file__).with_name("icon-192.png"),
     "icon-512.png": Path(__file__).with_name("icon-512.png"),
@@ -608,7 +609,9 @@ class NovedadIn(BaseModel):
     motivo: str
 
 
-METODOS_PAGO_CONTRA_ENTREGA = {"EFECTIVO_USD", "EFECTIVO_VES"}
+def _paga_al_recibir(metodo: str) -> bool:
+    """Efectivo en divisas o bolívares se cobra al entregar: no tiene referencia bancaria."""
+    return (metodo or "").upper().startswith("EFECTIVO")
 
 
 def _exigir_app(request: Request, rol: str) -> None:
@@ -800,6 +803,14 @@ def _referencia_repetida(bank_code: str, ref: str) -> bool:
         pedido.get("pay_ref") == ref and pedido.get("bank_code") == bank_code
         for pedido in APPROVED_DISPATCH_QUEUE
     )
+
+
+@app.get("/android/carrito", include_in_schema=False)
+def serve_carrito_android():
+    """Carrito y pago de la app Android: la misma tienda, en pantalla de teléfono."""
+    if not CARRITO_ANDROID_PATH.exists():
+        raise HTTPException(404, "La pantalla de carrito Android no está instalada.")
+    return FileResponse(CARRITO_ANDROID_PATH, media_type="text/html")
 
 
 @app.get("/tienda", include_in_schema=False)
@@ -1670,7 +1681,7 @@ def consumer_create_order(payload: TiendaOrderIn, request: Request):
         raise HTTPException(status_code=422, detail="Método de pago no soportado.")
 
     ref = payload.pay_ref.strip()
-    if payload.payment_method not in METODOS_PAGO_CONTRA_ENTREGA and len(ref) < 4:
+    if not _paga_al_recibir(payload.payment_method) and len(ref) < 4:
         raise HTTPException(status_code=422, detail="Falta el número de referencia del pago.")
     if _referencia_repetida(payload.bank_code, ref):
         raise HTTPException(status_code=409, detail=f"La referencia {ref} ya fue usada en otro pedido.")
